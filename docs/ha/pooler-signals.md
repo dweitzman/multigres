@@ -73,9 +73,13 @@ That order supports two conclusions:
 
 - **Demoted:** the WAL rule names the pooler leader, but postgres is a standby.
   Only a primary can write that rule, so postgres was demoted after promoting.
-- **Abandoned promotion:** the recorded rule names the pooler, the WAL lacks
-  it, and no Promote is running. A successful Promote writes its rule to the
-  WAL before it ends, so this one never finished.
+- **Abandoned promotion:** a rule making the pooler leader is recorded but
+  not in its WAL, or proposed but not decided in its WAL, and no Promote is
+  running. A successful Promote writes its rule to the WAL before it ends, so
+  this one never finished. One exception: if the rule is proposed in the WAL
+  and postgres is a primary, the rule is waiting on followers, and the
+  quorum-progress checks judge that. A leader's own rule changes, such as
+  adding a cohort member, keep its term and never count.
 
 A change to the order, or a new conclusion that depends on it, needs the same
 kind of argument.
@@ -109,9 +113,11 @@ either side older.
 - **Retiring a signal:** stop reading it in multiorch first. Poolers stop
   publishing it in a later release.
 
-`promote_running` bends the zero-value rule: older poolers leave it false, so
-before pg_promote their promotions read as abandoned. Multiorch then acts as it
-did before the fact existed, and counts PROMOTING as running.
+`promote_running` is `optional`, so multiorch can tell "not running" from "not
+reported". Older poolers don't report it, and report PROMOTING only during
+pg_promote, so multiorch judges their promotions as it did before the fact
+existed. A fact whose zero value would mean something must be `optional` for
+the same reason.
 
 ## Migration targets
 

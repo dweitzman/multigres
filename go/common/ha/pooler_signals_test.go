@@ -256,7 +256,10 @@ func TestLeaderWriteBlocker(t *testing.T) {
 		starting  = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STARTING
 		unknown   = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN
 	)
-	report := func(wal, rpc *clustermetadatapb.RulePosition, pg clustermetadatapb.PostgresStatus, promoteRunning bool) PoolerReport {
+	// running and idle are what current poolers report; older poolers report
+	// nothing (nil).
+	running, idle := new(true), new(false)
+	report := func(wal, rpc *clustermetadatapb.RulePosition, pg clustermetadatapb.PostgresStatus, promoteRunning *bool) PoolerReport {
 		cs := &clustermetadatapb.ConsensusStatus{Id: self, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: wal}}
 		if rpc != nil {
 			cs.ReplicationPrimary = &clustermetadatapb.ReplicationPrimary{Position: rpc}
@@ -273,6 +276,12 @@ func TestLeaderWriteBlocker(t *testing.T) {
 	selfProposed := &clustermetadatapb.RulePosition{Decision: rule(4, self), Proposal: rule(5, self)}
 	// As the coordinator sends it: the outgoing decision plus the new proposal.
 	toldToLead := &clustermetadatapb.RulePosition{Decision: rule(5, other), Proposal: rule(6, self)}
+	// A leader's own rule change, e.g. adding a cohort member: same term and
+	// leader, next subterm.
+	cohortChange := &clustermetadatapb.RulePosition{
+		Decision: rule(5, self),
+		Proposal: &clustermetadatapb.ShardRule{LeaderId: self, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 5, LeaderSubterm: 1}},
+	}
 
 	tests := []struct {
 		name string
@@ -280,24 +289,34 @@ func TestLeaderWriteBlocker(t *testing.T) {
 		want WriteBlocker
 	}{
 		{"nothing reported", PoolerReport{}, WriteBlockerNone},
-		{"leader, postgres a primary", report(selfLeads, nil, primary, false), WriteBlockerNone},
+		{"leader, postgres a primary", report(selfLeads, nil, primary, idle), WriteBlockerNone},
 		// Starting or unknown postgres is a readiness question, judged elsewhere.
-		{"leader, postgres starting", report(selfLeads, nil, starting, false), WriteBlockerNone},
-		{"leader, postgres unknown", report(selfLeads, nil, unknown, false), WriteBlockerNone},
+		{"leader, postgres starting", report(selfLeads, nil, starting, idle), WriteBlockerNone},
+		{"leader, postgres unknown", report(selfLeads, nil, unknown, idle), WriteBlockerNone},
 
-		{"rule in its WAL, postgres a standby", report(selfLeads, nil, standby, false), WriteBlockerDemoted},
-		{"proposal in its WAL, postgres a standby", report(selfProposed, nil, standby, false), WriteBlockerDemoted},
-		{"demoted while a Promote runs", report(selfProposed, nil, standby, true), WriteBlockerDemoted},
+		{"rule in its WAL, postgres a standby", report(selfLeads, nil, standby, idle), WriteBlockerDemoted},
+		{"proposal in its WAL, postgres a standby", report(selfProposed, nil, standby, idle), WriteBlockerDemoted},
+		{"demoted while a Promote runs", report(selfProposed, nil, standby, running), WriteBlockerDemoted},
 
-		{"told to lead, Promote running", report(otherLeads, toldToLead, standby, true), WriteBlockerPromoting},
-		{"told to lead, no Promote running", report(otherLeads, toldToLead, standby, false), WriteBlockerPromotionAbandoned},
-		{"re-promoted at a higher term", report(selfLeads, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, primary, true), WriteBlockerPromoting},
-		{"proposal in its WAL, Promote running", report(toldToLead, toldToLead, primary, true), WriteBlockerPromoting},
-		{"proposal in its WAL, no Promote running", report(toldToLead, toldToLead, primary, false), WriteBlockerPromotionAbandoned},
-		{"older poolers count PROMOTING as running", report(otherLeads, toldToLead, promoting, false), WriteBlockerPromoting},
-		{"decided in its WAL", report(&clustermetadatapb.RulePosition{Decision: rule(6, self)}, &clustermetadatapb.RulePosition{Decision: rule(6, self)}, primary, false), WriteBlockerNone},
+		{"told to lead, Promote running", report(otherLeads, toldToLead, standby, running), WriteBlockerPromoting},
+		{"told to lead, no Promote running", report(otherLeads, toldToLead, standby, idle), WriteBlockerPromotionAbandoned},
+		{"re-promoted at a higher term", report(selfLeads, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, primary, running), WriteBlockerPromoting},
+		{"proposal in its WAL, Promote running", report(toldToLead, toldToLead, primary, running), WriteBlockerPromoting},
+		// Postgres promoted; the rule waits on followers, which the
+		// quorum-progress checks judge.
+		{"proposal in its WAL, no Promote running, postgres a primary", report(toldToLead, toldToLead, primary, idle), WriteBlockerNone},
+		{"own rule change waiting on followers", report(cohortChange, nil, primary, idle), WriteBlockerNone},
+		// Nothing will write a rule that is only recorded once Promote ends.
+		{"told to lead, rule never written, postgres a primary", report(otherLeads, toldToLead, primary, idle), WriteBlockerPromotionAbandoned},
+		{"decided in its WAL", report(&clustermetadatapb.RulePosition{Decision: rule(6, self)}, &clustermetadatapb.RulePosition{Decision: rule(6, self)}, primary, idle), WriteBlockerNone},
 
-		{"never told it leads, postgres a standby", report(otherLeads, nil, standby, false), WriteBlockerInRecovery},
+		// Older poolers report PROMOTING only during pg_promote and never
+		// promote_running, so they are judged as before the fact existed.
+		{"older pooler during pg_promote", report(otherLeads, toldToLead, promoting, nil), WriteBlockerPromoting},
+		{"older pooler after pg_promote, rule not yet written", report(otherLeads, toldToLead, primary, nil), WriteBlockerNone},
+		{"older pooler told to lead, postgres a standby", report(otherLeads, toldToLead, standby, nil), WriteBlockerInRecovery},
+
+		{"never told it leads, postgres a standby", report(otherLeads, nil, standby, idle), WriteBlockerInRecovery},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -308,7 +327,7 @@ func TestLeaderWriteBlocker(t *testing.T) {
 	t.Run("a leader recruited by a coordinator is in recovery, not demoted", func(t *testing.T) {
 		// Recruiting the leader makes its postgres a standby while a coordinator
 		// replaces it.
-		r := report(selfLeads, nil, standby, false)
+		r := report(selfLeads, nil, standby, idle)
 		r.Consensus.TermRevocation = &clustermetadatapb.TermRevocation{
 			RevokedBelowTerm: 6,
 			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},

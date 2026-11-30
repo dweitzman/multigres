@@ -219,7 +219,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 		if h.AvailabilityStatus.Facts == nil {
 			h.AvailabilityStatus.Facts = &clustermetadatapb.AvailabilityFacts{}
 		}
-		h.AvailabilityStatus.Facts.PromoteRunning = running
+		h.AvailabilityStatus.Facts.PromoteRunning = new(running)
 	}
 	// setLeaderPromoting models pg_promote running inside Promote.
 	setLeaderPromoting := func(sa *snapshot.Shard) {
@@ -1258,13 +1258,13 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 		require.Equal(t, types.ProblemLeaderPromotionInProgress, problems[0].Code)
 	})
 
-	t.Run("replaces a leader whose Promote stopped before finishing", func(t *testing.T) {
+	t.Run("replaces a leader whose Promote stopped before pg_promote", func(t *testing.T) {
 		sa := deadLeaderShard(func(sa *snapshot.Shard) {
 			setRuleCreatedNow(sa)
 			setLeaderLive(sa, true)
 			setLeaderPGRunning(sa, true)
 			setLeaderPGReady(sa, true)
-			setLeaderPostgresStatus(sa, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+			setLeaderPGStandby(sa)
 			setLeaderToldToLead(sa, false)
 		})
 
@@ -1273,6 +1273,79 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 		require.Len(t, problems, 1)
 		require.Equal(t, types.ProblemLeaderUnhealthy, problems[0].Code)
 		require.Contains(t, problems[0].Description, ha.WriteBlockerPromotionAbandoned.String())
+	})
+
+	// healthyPrimaryLeader is a live, ready primary leader; each case below
+	// then gives it an undecided rule naming itself.
+	healthyPrimaryLeader := func(sa *snapshot.Shard) {
+		setRuleCreatedNow(sa)
+		setLeaderLive(sa, true)
+		setLeaderPGRunning(sa, true)
+		setLeaderPGReady(sa, true)
+		setLeaderPostgresStatus(sa, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+	}
+
+	t.Run("leaves a primary whose promotion waits on followers to the quorum checks", func(t *testing.T) {
+		// Promote ended after pg_promote with its rule proposed in its WAL but
+		// undecided: the followers are behind, which replacing the leader
+		// wouldn't fix.
+		sa := deadLeaderShard(healthyPrimaryLeader, func(sa *snapshot.Shard) {
+			setLeaderToldToLead(sa, false)
+			cs := sa.IntendedLeaderHealth().ConsensusStatus
+			cs.CurrentPosition = &clustermetadatapb.PoolerPosition{
+				Position: proto.Clone(cs.ReplicationPrimary.Position).(*clustermetadatapb.RulePosition),
+			}
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Empty(t, problems)
+	})
+
+	t.Run("replaces a primary whose Promote ended before writing its rule", func(t *testing.T) {
+		// Nothing will write a rule that is only recorded once Promote ends.
+		sa := deadLeaderShard(healthyPrimaryLeader, func(sa *snapshot.Shard) { setLeaderToldToLead(sa, false) })
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Len(t, problems, 1)
+		require.Equal(t, types.ProblemLeaderUnhealthy, problems[0].Code)
+		require.Contains(t, problems[0].Description, ha.WriteBlockerPromotionAbandoned.String())
+	})
+
+	t.Run("does not replace a leader whose own rule change waits on followers", func(t *testing.T) {
+		// E.g. adding a cohort member timed out waiting for acks: the leader's
+		// WAL holds an undecided proposal naming itself at the same term.
+		sa := deadLeaderShard(healthyPrimaryLeader, func(sa *snapshot.Shard) {
+			decided := sa.HighestIntendedRule().PossiblyUndecidedRule()
+			proposal := proto.Clone(decided).(*clustermetadatapb.ShardRule)
+			proposal.RuleNumber.LeaderSubterm++
+			h := sa.IntendedLeaderHealth()
+			h.ConsensusStatus = &clustermetadatapb.ConsensusStatus{
+				Id: leaderID,
+				CurrentPosition: &clustermetadatapb.PoolerPosition{
+					Position: &clustermetadatapb.RulePosition{Decision: decided, Proposal: proposal},
+				},
+			}
+			h.AvailabilityStatus.Facts.PromoteRunning = new(false)
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Empty(t, problems)
+	})
+
+	t.Run("does not replace an older pooler's promotion after pg_promote", func(t *testing.T) {
+		// Older poolers stop reporting PROMOTING after pg_promote and never
+		// report promote_running, while the rule write waits on followers.
+		sa := deadLeaderShard(healthyPrimaryLeader, func(sa *snapshot.Shard) {
+			setLeaderToldToLead(sa, false)
+			sa.IntendedLeaderHealth().AvailabilityStatus.Facts.PromoteRunning = nil
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Empty(t, problems)
 	})
 
 	t.Run("does not suppress a promotion that has outlasted the grace window", func(t *testing.T) {

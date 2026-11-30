@@ -3296,9 +3296,10 @@ type AvailabilityFacts struct {
 	// rule recorded by RPC (ConsensusStatus.replication_primary), before the rule
 	// in the WAL: a successful Promote writes its rule to the WAL before it ends,
 	// so a recorded rule naming this pooler that the WAL lacks, with no Promote
-	// running, was abandoned. False from older poolers, which only report
-	// PROMOTING during pg_promote.
-	PromoteRunning bool `protobuf:"varint,2,opt,name=promote_running,json=promoteRunning,proto3" json:"promote_running,omitempty"`
+	// running, was abandoned. Unset from older poolers, which report only
+	// PROMOTING, and only during pg_promote: multiorch must not read unset as
+	// "not running".
+	PromoteRunning *bool `protobuf:"varint,2,opt,name=promote_running,json=promoteRunning,proto3,oneof" json:"promote_running,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -3341,8 +3342,8 @@ func (x *AvailabilityFacts) GetPostgresStatus() PostgresStatus {
 }
 
 func (x *AvailabilityFacts) GetPromoteRunning() bool {
-	if x != nil {
-		return x.PromoteRunning
+	if x != nil && x.PromoteRunning != nil {
+		return *x.PromoteRunning
 	}
 	return false
 }
@@ -3623,10 +3624,11 @@ const file_clustermetadata_proto_rawDesc = "" +
 	"\x19cohort_eligibility_status\x18\x02 \x01(\v2(.clustermetadata.CohortEligibilityStatusR\x17cohortEligibilityStatus\x121\n" +
 	"\x14suspected_divergence\x18\x03 \x01(\bR\x13suspectedDivergence\x128\n" +
 	"\x05facts\x18\x04 \x01(\v2\".clustermetadata.AvailabilityFactsR\x05facts\x12;\n" +
-	"\x06intent\x18\x05 \x01(\v2#.clustermetadata.AvailabilityIntentR\x06intent\"\x86\x01\n" +
+	"\x06intent\x18\x05 \x01(\v2#.clustermetadata.AvailabilityIntentR\x06intent\"\x9f\x01\n" +
 	"\x11AvailabilityFacts\x12H\n" +
-	"\x0fpostgres_status\x18\x01 \x01(\x0e2\x1f.clustermetadata.PostgresStatusR\x0epostgresStatus\x12'\n" +
-	"\x0fpromote_running\x18\x02 \x01(\bR\x0epromoteRunning\"p\n" +
+	"\x0fpostgres_status\x18\x01 \x01(\x0e2\x1f.clustermetadata.PostgresStatusR\x0epostgresStatus\x12,\n" +
+	"\x0fpromote_running\x18\x02 \x01(\bH\x00R\x0epromoteRunning\x88\x01\x01B\x12\n" +
+	"\x10_promote_running\"p\n" +
 	"\x12AvailabilityIntent\x12Z\n" +
 	"\x15leadership_preference\x18\x01 \x01(\x0e2%.clustermetadata.LeadershipPreferenceR\x14leadershipPreference\"[\n" +
 	"\x17CohortEligibilityStatus\x12@\n" +
@@ -3825,6 +3827,7 @@ func file_clustermetadata_proto_init() {
 		(*BackupLocation_Filesystem)(nil),
 		(*BackupLocation_S3)(nil),
 	}
+	file_clustermetadata_proto_msgTypes[32].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

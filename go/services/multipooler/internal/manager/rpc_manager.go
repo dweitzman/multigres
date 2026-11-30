@@ -355,7 +355,7 @@ func (pm *MultipoolerManager) Status(ctx context.Context) (*multipoolermanagerda
 		ConsensusStatus: consensusStatus,
 		AvailabilityStatus: pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{
 			PostgresStatus: postgresStatus,
-			PromoteRunning: promoteRunning,
+			PromoteRunning: new(promoteRunning),
 		}),
 	}
 

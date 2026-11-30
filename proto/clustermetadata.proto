@@ -1002,9 +1002,10 @@ message AvailabilityFacts {
   // rule recorded by RPC (ConsensusStatus.replication_primary), before the rule
   // in the WAL: a successful Promote writes its rule to the WAL before it ends,
   // so a recorded rule naming this pooler that the WAL lacks, with no Promote
-  // running, was abandoned. False from older poolers, which only report
-  // PROMOTING during pg_promote.
-  bool promote_running = 2;
+  // running, was abandoned. Unset from older poolers, which report only
+  // PROMOTING, and only during pg_promote: multiorch must not read unset as
+  // "not running".
+  optional bool promote_running = 2;
 }
 
 // AvailabilityIntent is what a pooler wants. Each field documents its strength:

@@ -1181,7 +1181,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		cs, promoteRunning := pm.consensusMgr.StatusForReport(ctx)
 		return ha.PoolerReport{
 			Consensus:    cs,
-			Availability: pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{PostgresStatus: pg, PromoteRunning: promoteRunning}),
+			Availability: pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{PostgresStatus: pg, PromoteRunning: new(promoteRunning)}),
 		}
 	}
 	standby := clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY

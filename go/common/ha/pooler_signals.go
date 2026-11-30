@@ -68,8 +68,9 @@ const (
 	WriteBlockerNone WriteBlocker = iota
 	// WriteBlockerPromoting: Promote is running and hasn't finished.
 	WriteBlockerPromoting
-	// WriteBlockerPromotionAbandoned: the pooler was told to lead but no
-	// Promote is running, so the promotion will never finish.
+	// WriteBlockerPromotionAbandoned: the pooler was told to lead and reports
+	// no Promote running, so the promotion will never finish. Not when postgres
+	// is a primary and the rule is proposed in its WAL: that waits on followers.
 	WriteBlockerPromotionAbandoned
 	// WriteBlockerDemoted: the pooler promoted, then its postgres became a
 	// standby.
@@ -103,11 +104,17 @@ func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
 	if postgresDemoted(r) {
 		return WriteBlockerDemoted
 	}
-	if becomingLeader(r) {
-		if PromoteRunning(r.Availability) {
+	if recorded, proposed := becomingLeader(r); recorded || proposed {
+		running, reported := promoteRunning(r.Availability)
+		switch {
+		case running:
 			return WriteBlockerPromoting
+		// A primary whose new rule is proposed in its WAL is waiting on
+		// followers; the quorum-progress checks judge that, not this one.
+		case reported && (!proposed || !postgresIsPrimary(r.Availability)):
+			return WriteBlockerPromotionAbandoned
 		}
-		return WriteBlockerPromotionAbandoned
+		// Older poolers don't say whether Promote runs: judge them as before.
 	}
 	if PostgresIsStandby(r.Availability) {
 		return WriteBlockerInRecovery
@@ -130,23 +137,46 @@ func postgresDemoted(r PoolerReport) bool {
 		!commonconsensus.IsRuleRevoked(walPosition, r.Consensus.GetTermRevocation())
 }
 
-// becomingLeader reports whether a rule naming the pooler is recorded by RPC
-// ahead of its WAL, or proposed in its WAL but not yet decided.
-func becomingLeader(r PoolerReport) bool {
+// becomingLeader reports whether the pooler has a rule that starts its
+// leadership and isn't decided in its WAL: recorded by RPC ahead of its WAL,
+// or proposed in its WAL. A recorded rule is missing from the WAL only while
+// Promote writes it (an unacknowledged write is invisible to other sessions)
+// or if it was never written.
+func becomingLeader(r PoolerReport) (recorded, proposed bool) {
 	self := r.Consensus.GetId()
 	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
 	rpcPosition := commonconsensus.ReplicationPrimaryOrNil(r.Consensus).GetPosition()
-	recordedAhead := commonconsensus.RuleNamesLeader(commonconsensus.PossiblyUndecidedRule(rpcPosition), self) &&
+	recorded = startsLeadership(commonconsensus.PossiblyUndecidedRule(rpcPosition), commonconsensus.PossiblyUndecidedRule(walPosition), self) &&
 		commonconsensus.CompareRulePosition(rpcPosition, walPosition) > 0
-	proposedInWAL := !commonconsensus.IsRuleDecided(walPosition) &&
-		commonconsensus.RuleNamesLeader(walPosition.GetProposal(), self)
-	return recordedAhead || proposedInWAL
+	proposed = !commonconsensus.IsRuleDecided(walPosition) &&
+		startsLeadership(walPosition.GetProposal(), walPosition.GetDecision(), self)
+	return recorded, proposed
 }
 
-// PromoteRunning reports whether a Promote is running on the pooler. Older
-// poolers don't report it, but do report PROMOTING during pg_promote.
-func PromoteRunning(av *clustermetadatapb.AvailabilityStatus) bool {
-	return av.GetFacts().GetPromoteRunning() || PostgresIsPromoting(av)
+// startsLeadership reports whether rule makes self leader where from didn't,
+// or at a higher coordinator term. Rule changes a leader makes itself (cohort
+// changes, advances) keep its term, so they don't count.
+func startsLeadership(rule, from *clustermetadatapb.ShardRule, self *clustermetadatapb.ID) bool {
+	if !commonconsensus.RuleNamesLeader(rule, self) {
+		return false
+	}
+	return !commonconsensus.RuleNamesLeader(from, self) ||
+		rule.GetRuleNumber().GetCoordinatorTerm() > from.GetRuleNumber().GetCoordinatorTerm()
+}
+
+// promoteRunning reports whether a Promote is running on the pooler, and
+// whether the pooler said either way. Older poolers report only PROMOTING,
+// during pg_promote.
+func promoteRunning(av *clustermetadatapb.AvailabilityStatus) (running, reported bool) {
+	if PostgresIsPromoting(av) {
+		return true, true
+	}
+	facts := av.GetFacts()
+	return facts.GetPromoteRunning(), facts != nil && facts.PromoteRunning != nil
+}
+
+func postgresIsPrimary(av *clustermetadatapb.AvailabilityStatus) bool {
+	return av.GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
 }
 
 // PostgresIsStandby reports whether the pooler's postgres is running as a
