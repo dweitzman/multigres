@@ -148,12 +148,13 @@ func TestRuleTransition_Sources(t *testing.T) {
 	}
 
 	assert.Same(t, wal, WALTransition(cs).Position(), "the WAL rule is the pooler's own position")
-	assert.Same(t, recorded, RecordedTransition(cs).Position(), "the recorded rule is what it was told by RPC")
-	assert.Equal(t, 0, IntendedTransition(cs).Compare(RecordedTransition(cs)), "the intended rule is the higher of the two")
+	assert.Equal(t, 0, IntendedTransition(cs).Compare(NewRuleTransition(recorded)), "told a newer rule: that is the intended one")
+	assert.Positive(t, IntendedTransition(cs).Compare(WALTransition(cs)), "intended ahead of the WAL: told but not yet written")
 	assert.Equal(t, ConsensusRoleObserver, WALTransition(cs).RoleOf(self), "its WAL doesn't name it")
 	assert.Equal(t, ConsensusRoleLeader, IntendedTransition(cs).RoleOf(self), "it believes it leads")
 
-	assert.True(t, RecordedTransition(&clustermetadatapb.ConsensusStatus{}).IsEmpty(), "nothing recorded")
+	cs.ReplicationPrimary = nil
+	assert.Equal(t, 0, IntendedTransition(cs).Compare(WALTransition(cs)), "told nothing newer: intended is the WAL rule")
 }
 
 func TestRuleTransition_RoleOf(t *testing.T) {

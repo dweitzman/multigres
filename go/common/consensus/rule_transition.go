@@ -18,13 +18,13 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 )
 
-// A pooler knows of a rule from two sources, and these select one:
+// A pooler's rule can be read two ways, and these select one:
 //   - WALTransition: the rule in its own WAL, which only a leader writes, so
 //     it is evidence;
-//   - RecordedTransition: the rule it was told by RPC (ReplicationPrimary),
-//     which no WAL need hold yet;
-//   - IntendedTransition: the higher of the two, which is what the pooler
-//     believes but not evidence.
+//   - IntendedTransition: what it believes, the higher of its WAL rule and a
+//     rule it was told by RPC (ReplicationPrimary) that no WAL need hold yet.
+//     When it is ahead of the WAL rule, the pooler was told of a rule it hasn't
+//     written or received.
 // Each is a RuleTransition, whose methods then say which half (the decision,
 // or the rule it is heading to) a question reads.
 
@@ -33,12 +33,8 @@ func WALTransition(cs *clustermetadatapb.ConsensusStatus) RuleTransition {
 	return NewRuleTransition(cs.GetCurrentPosition().GetPosition())
 }
 
-// RecordedTransition is the rule cs was told by RPC, or empty.
-func RecordedTransition(cs *clustermetadatapb.ConsensusStatus) RuleTransition {
-	return NewRuleTransition(ReplicationPrimaryOrNil(cs).GetPosition())
-}
-
-// IntendedTransition is the higher of cs's WAL and recorded rules.
+// IntendedTransition is the higher of cs's WAL rule and the rule it was told
+// by RPC.
 func IntendedTransition(cs *clustermetadatapb.ConsensusStatus) RuleTransition {
 	return NewRuleTransition(HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs}))
 }

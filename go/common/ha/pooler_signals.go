@@ -85,7 +85,7 @@ func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
 	if postgresDemoted(r) {
 		return WriteBlockerDemoted
 	}
-	if recorded, proposed := becomingLeader(r); recorded || proposed {
+	if told, proposed := becomingLeader(r); told || proposed {
 		running, reported := promoteRunning(r.Availability)
 		switch {
 		case running:
@@ -119,18 +119,19 @@ func postgresDemoted(r PoolerReport) bool {
 }
 
 // becomingLeader reports whether the pooler has a rule that starts its
-// leadership and isn't decided in its WAL: recorded by RPC ahead of its WAL,
-// or proposed in its WAL. A recorded rule is missing from the WAL only while
-// Promote writes it (an unacknowledged write is invisible to other sessions)
-// or if it was never written.
-func becomingLeader(r PoolerReport) (recorded, proposed bool) {
+// leadership and isn't decided in its WAL: told by RPC but not in its WAL
+// (its intended rule is ahead of its WAL rule), or proposed in its WAL. A rule
+// it was told is missing from the WAL only while Promote writes it (an
+// unacknowledged write is invisible to other sessions) or if it was never
+// written.
+func becomingLeader(r PoolerReport) (told, proposed bool) {
 	self := r.Consensus.GetId()
 	wal := commonconsensus.WALTransition(r.Consensus)
-	rpc := commonconsensus.RecordedTransition(r.Consensus)
-	recorded = startsLeadership(rpc.PossiblyUndecidedRule(), wal.PossiblyUndecidedRule(), self) &&
-		rpc.Compare(wal) > 0
+	intended := commonconsensus.IntendedTransition(r.Consensus)
+	told = intended.Compare(wal) > 0 &&
+		startsLeadership(intended.PossiblyUndecidedRule(), wal.PossiblyUndecidedRule(), self)
 	proposed = !wal.IsDecided() && startsLeadership(wal.Proposal(), wal.Decision(), self)
-	return recorded, proposed
+	return told, proposed
 }
 
 // startsLeadership reports whether rule makes self leader where from didn't,
