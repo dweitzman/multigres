@@ -248,7 +248,7 @@ func (a *ShardInitAction) Metadata() types.RecoveryMetadata {
 		// Two sequential phases (Recruit, then concurrent Promote/SetPrimary),
 		// each using the action context directly as their deadline, plus margin
 		// so the action context does not race its own phases to the deadline.
-		Timeout:     2*timeouts.RuleWriteTimeout + 5*time.Second,
+		Timeout:     timeouts.LeaderAppointmentTimeout,
 		LockTimeout: 15 * time.Second,
 		Retryable:   true,
 	}

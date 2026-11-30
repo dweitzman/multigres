@@ -81,6 +81,11 @@ func (s *MultiadminServer) SwitchPrimary(ctx context.Context, req *multiadminpb.
 	shardRef := req.GetShardRef()
 
 	leader, hasStandby, err := s.findShardPrimary(ctx, shardRef)
+	if avoid := req.GetAvoidLeaderId(); avoid != nil && status.Code(err) == codes.NotFound {
+		// A retry mid-switchover: the leader to avoid has resigned and no new
+		// one is serving yet.
+		return s.resumeSwitchover(ctx, shardRef, avoid)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +148,27 @@ func (s *MultiadminServer) SwitchPrimary(ctx context.Context, req *multiadminpb.
 		"new_leader", topoclient.ClusterIDString(newLeader))
 	return &multiadminpb.SwitchPrimaryResponse{
 		OldLeaderId: proto.Clone(leader.Id).(*clustermetadatapb.ID),
+		NewLeaderId: newLeader,
+	}, nil
+}
+
+// resumeSwitchover finishes a switchover off avoid that is already under way:
+// it returns the new leader if a decided rule already names one, or waits for
+// one at a higher term.
+func (s *MultiadminServer) resumeSwitchover(ctx context.Context, shardRef *clustermetadatapb.ShardRef, avoid *clustermetadatapb.ID) (*multiadminpb.SwitchPrimaryResponse, error) {
+	rule := consensus.HighestDecidedShardRule(s.shardConsensusStatuses(ctx, shardRef))
+	if rule == nil {
+		return nil, status.Error(codes.Unavailable, "no pooler in the shard reports a decided rule")
+	}
+	newLeader := proto.Clone(rule.GetLeaderId()).(*clustermetadatapb.ID)
+	if sameMember(newLeader, avoid) {
+		var err error
+		if newLeader, err = s.waitForNewLeader(ctx, shardRef, avoid, rule.GetRuleNumber()); err != nil {
+			return nil, err
+		}
+	}
+	return &multiadminpb.SwitchPrimaryResponse{
+		OldLeaderId: proto.Clone(avoid).(*clustermetadatapb.ID),
 		NewLeaderId: newLeader,
 	}, nil
 }

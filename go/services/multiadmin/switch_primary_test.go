@@ -367,3 +367,64 @@ func TestSwitchPrimary_AvoidLeaderStillLeads(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "mp-replica", resp.GetNewLeaderId().GetName())
 }
+
+// TestSwitchPrimary_AvoidLeaderRetryMidSwitchover verifies that a retry during
+// a switchover, after the leader to avoid resigned and before a new one serves,
+// waits for the new leader instead of failing with NotFound.
+func TestSwitchPrimary_AvoidLeaderRetryMidSwitchover(t *testing.T) {
+	ctx := t.Context()
+	s := newTestServer(t, "cell1")
+
+	// Neither pooler is routed as primary yet.
+	oldLeader := makeRoutedPooler("cell1", "mp-old", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	newLeader := makeRoutedPooler("cell1", "mp-new", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	require.NoError(t, s.ts.CreateMultipooler(ctx, oldLeader))
+	require.NoError(t, s.ts.CreateMultipooler(ctx, newLeader))
+
+	fc := rpcclient.NewFakeClient()
+	fc.SetStatusResponse(topoclient.ComponentIDString(oldLeader.Id), statusAtRule(1, oldLeader.Id))
+	fc.SetStatusResponse(topoclient.ComponentIDString(newLeader.Id), statusAtRule(2, newLeader.Id))
+	s.SetRPCClient(fc)
+
+	resp, err := s.SwitchPrimary(ctx, &multiadminpb.SwitchPrimaryRequest{
+		ShardRef:      &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
+		AvoidLeaderId: oldLeader.Id,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "mp-old", resp.GetOldLeaderId().GetName())
+	assert.Equal(t, "mp-new", resp.GetNewLeaderId().GetName())
+	for _, call := range fc.GetCallLog() {
+		assert.NotContains(t, call, "ResignLeadership", "the leader already resigned")
+	}
+}
+
+// TestSwitchPrimary_AvoidLeaderRetryReElected verifies that a retry reports
+// Aborted if the leader to avoid was elected again.
+func TestSwitchPrimary_AvoidLeaderRetryReElected(t *testing.T) {
+	ctx := t.Context()
+	s := newTestServer(t, "cell1")
+
+	oldLeader := makeRoutedPooler("cell1", "mp-old", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	other := makeRoutedPooler("cell1", "mp-other", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	require.NoError(t, s.ts.CreateMultipooler(ctx, oldLeader))
+	require.NoError(t, s.ts.CreateMultipooler(ctx, other))
+
+	fc := rpcclient.NewFakeClient()
+	fc.SetStatusResponse(topoclient.ComponentIDString(oldLeader.Id), statusAtRule(1, oldLeader.Id))
+	fc.SetStatusResponse(topoclient.ComponentIDString(other.Id), statusAtRule(1, oldLeader.Id))
+	s.SetRPCClient(fc)
+
+	// The decided rule still names the leader to avoid, so the retry waits; then
+	// that leader is elected again.
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		fc.SetStatusResponse(topoclient.ComponentIDString(other.Id), statusAtRule(2, oldLeader.Id))
+	}()
+	_, err := s.SwitchPrimary(ctx, &multiadminpb.SwitchPrimaryRequest{
+		ShardRef:      &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
+		AvoidLeaderId: oldLeader.Id,
+	})
+	require.Error(t, err)
+	assert.Equal(t, codes.Aborted, status.Code(err))
+	assert.Contains(t, err.Error(), "named leader again at term 2")
+}

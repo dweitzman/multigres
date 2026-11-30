@@ -33,8 +33,9 @@ func NewAvailabilityPolicy(cfg *config.Config) snapshot.AvailabilityPolicy {
 		FollowerStreamFreshness:         15 * time.Second,
 		LeaderChangeFreshness:           snapshot.DefaultLeaderWriteFreshness,
 		ConnectReplicasToNewLeaderGrace: 10 * time.Second,
-		// Longer than the appoint-leader action's own timeout, which bounds Promote.
-		PromoteRunningGrace:      2*timeouts.RuleWriteTimeout + 15*time.Second,
+		// The appointment's own timeout bounds Promote; the margin covers the
+		// report reaching multiorch.
+		PromoteRunningGrace:      timeouts.LeaderAppointmentTimeout + 10*time.Second,
 		ObservationFreshness:     snapshot.DefaultObservationFreshness,
 		QuorumCommitStaleAfter:   consensus.DefaultQuorumCommitStaleAfter,
 		PreRecheckRefreshTimeout: 5 * time.Second,

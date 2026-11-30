@@ -110,10 +110,9 @@ func (a *AppointLeaderAction) Metadata() types.RecoveryMetadata {
 	return types.RecoveryMetadata{
 		Name:        "AppointLeader",
 		Description: "Elect a new primary for the shard using consensus",
-		// Two sequential phases (Recruit, then concurrent Promote/SetPrimary),
-		// each using the action context directly as their deadline, plus margin
-		// so the action context does not race its own phases to the deadline.
-		Timeout:     2*timeouts.RuleWriteTimeout + 5*time.Second,
+		// Recruit, then Promote and SetPrimary, each using the action context
+		// directly as their deadline.
+		Timeout:     timeouts.LeaderAppointmentTimeout,
 		LockTimeout: 15 * time.Second,
 		Retryable:   true, // can retry if it fails
 		// A failover is disruptive enough to want live evidence, not just the
