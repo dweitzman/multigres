@@ -1131,7 +1131,8 @@ func TestPromote(t *testing.T) {
 // TestPromote_ReportNeverReadsAsDemotedLeader checks the pooler's report at each
 // step of a promotion against multiorch's interpretation (go/common/ha): an
 // in-flight or failed promotion must never read as a demoted leader, which
-// multiorch treats as conclusive and would answer with a competing recruit.
+// multiorch would answer with a competing recruit. It also checks that being
+// elected doesn't end a planned switchover's resignation.
 // Postgres status is taken from the step rather than queried, so the mocks stay
 // reserved for Promote itself.
 func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
@@ -1186,10 +1187,19 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 	}
 	standby := clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
 	primary := clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
+	// resign marks the pooler as resigning, as an earlier planned switchover
+	// would have.
+	resign := func(t *testing.T, pm *MultipoolerManager) {
+		lockCtx, err := pm.actionLock.Acquire(t.Context(), "test")
+		require.NoError(t, err)
+		defer pm.actionLock.Release(lockCtx)
+		require.NoError(t, pm.consensusMgr.SetResigningLeadership(lockCtx))
+	}
 
 	t.Run("in flight", func(t *testing.T) {
 		rs := &fakeRuleStore{pos: outgoing()}
 		pm := setup(t, rs, expectLeaderPromoteMocks)
+		resign(t, pm)
 		var sawBefore, sawAfter bool
 		rs.beforePromotionHook = func(ctx context.Context) {
 			sawBefore = true
@@ -1216,6 +1226,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		assert.Equal(t, ha.WriteBlockerNone, ha.LeaderWriteBlocker(report(t, t.Context(), pm, primary)), "promoted")
 		// Control: once the rule is in its WAL, a standby postgres is a real demotion.
 		assert.Equal(t, ha.WriteBlockerDemoted, ha.LeaderWriteBlocker(report(t, t.Context(), pm, standby)), "demoted after promoting")
+		assert.True(t, pm.consensusMgr.PrefersNotToLead(time.Now()), "elected again: the resignation still applies")
 	})
 
 	t.Run("failed before pg_promote", func(t *testing.T) {
@@ -1532,11 +1543,11 @@ func TestRecruitRejectsWhileCohortIneligible(t *testing.T) {
 	require.ErrorContains(t, err, "cohort-ineligible")
 }
 
-// TestResigningLeadership_LastsUntilAnotherLeaderIsNamed verifies that a
-// switchover's preference not to lead survives a re-promotion of the same node,
-// reads as no preference as soon as another leader is named, and stays gone
-// once the monitor's clear has run, even if the node is elected again later.
-func TestResigningLeadership_LastsUntilAnotherLeaderIsNamed(t *testing.T) {
+// TestPrefersNotToLead verifies that a switchover's preference not to lead
+// holds while this node is the named leader, including when it is elected
+// again, stops counting once another leader is named or the timeout passes,
+// and is forgotten once the node is told to follow another leader.
+func TestPrefersNotToLead(t *testing.T) {
 	self := newLeaderAddress("test-pooler", "localhost", 5432)
 	other := newLeaderAddress("other-pooler", "other-host", 5432)
 	id := self.GetId()
@@ -1572,24 +1583,26 @@ func TestResigningLeadership_LastsUntilAnotherLeaderIsNamed(t *testing.T) {
 		}))
 	}
 
-	assert.False(t, cm.PrefersNotToLead())
+	now := time.Now()
+	later := now.Add(24 * time.Hour) // past any resignation timeout
+
+	assert.False(t, cm.PrefersNotToLead(now), "never asked to resign")
 	require.NoError(t, cm.SetResigningLeadership(lockCtx))
-	assert.True(t, cm.PrefersNotToLead())
-	assert.Equal(t, 1, drain(), "starting to resign broadcasts")
-	require.NoError(t, cm.SetResigningLeadership(lockCtx))
-	assert.Equal(t, 0, drain(), "resigning again doesn't broadcast")
+	assert.Equal(t, 1, drain(), "a resignation request broadcasts")
+	assert.True(t, cm.PrefersNotToLead(now))
+	assert.False(t, cm.PrefersNotToLead(later), "too old to count")
 
 	learnLeader(self, 6)
-	assert.True(t, cm.PrefersNotToLead(), "a re-promotion of this node doesn't end the switchover")
-	assert.False(t, cm.ClearResigningLeadershipIfReplaced())
+	assert.True(t, cm.PrefersNotToLead(now), "elected again: the request still counts")
+
+	cm.ForgetResignationIfReplaced()
+	assert.True(t, cm.PrefersNotToLead(now), "still the named leader: nothing to forget")
 
 	learnLeader(other, 7)
-	assert.False(t, cm.PrefersNotToLead(), "no preference once another leader is named, before any clear")
-	assert.True(t, cm.ClearResigningLeadershipIfReplaced())
-	assert.False(t, cm.ClearResigningLeadershipIfReplaced(), "clearing twice is a no-op")
-
+	assert.False(t, cm.PrefersNotToLead(now), "another leader is named")
+	cm.ForgetResignationIfReplaced()
 	learnLeader(self, 8)
-	assert.False(t, cm.PrefersNotToLead(), "being elected again later starts with no preference")
+	assert.False(t, cm.PrefersNotToLead(now), "elected again after another leader: the switchover is done")
 }
 
 // resignRecordingPgctldClient records the leadership preference reported when

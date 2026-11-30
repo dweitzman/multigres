@@ -2826,12 +2826,13 @@ export class AvailabilityFacts extends Message<AvailabilityFacts> {
    * rule recorded by RPC (ConsensusStatus.replication_primary), before the rule
    * in the WAL: a successful Promote writes its rule to the WAL before it ends,
    * so a recorded rule naming this pooler that the WAL lacks, with no Promote
-   * running, was abandoned. False from older poolers, which only report
-   * PROMOTING during pg_promote.
+   * running, was abandoned. Unset from older poolers, which report only
+   * PROMOTING, and only during pg_promote: multiorch must not read unset as
+   * "not running".
    *
-   * @generated from field: bool promote_running = 2;
+   * @generated from field: optional bool promote_running = 2;
    */
-  promoteRunning = false;
+  promoteRunning?: boolean;
 
   constructor(data?: PartialMessage<AvailabilityFacts>) {
     super();
@@ -2842,7 +2843,7 @@ export class AvailabilityFacts extends Message<AvailabilityFacts> {
   static readonly typeName = "clustermetadata.AvailabilityFacts";
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "postgres_status", kind: "enum", T: proto3.getEnumType(PostgresStatus) },
-    { no: 2, name: "promote_running", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 2, name: "promote_running", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AvailabilityFacts {

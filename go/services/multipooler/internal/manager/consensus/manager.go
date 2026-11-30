@@ -70,12 +70,12 @@ type Broadcaster interface {
 //     NOT shared with ConsensusPromises's lock: that lock wraps disk writes, and
 //     GetReplicationPrimary is read on nearly every monitor tick — sharing would
 //     serialize the latency-sensitive monitor loop behind term persistence.
-//   - resigningLeadership, cohortEligibility: atomics, NOT under mu. Production
-//     writes go through the manager under the action lock (so writers are
-//     serialized there); the lock-free readers (Status/health snapshot, monitor
-//     decision phase) load them without any lock. The atomic makes those reads
-//     safe; the action lock orders the writers. They are independent scalars and
-//     never need to be read consistently with each other or with mu's fields.
+//   - cohortEligibility: atomic, NOT under mu. Production writes go through
+//     the manager under the action lock (so writers are serialized there); the
+//     lock-free readers (Status/health snapshot, monitor decision phase) load it
+//     without any lock. The atomic makes those reads safe; the action lock
+//     orders the writers. It never needs to be read consistently with mu's
+//     fields.
 //
 // The mutating methods assert the action lock is held (writes are serialized by
 // it), with one exception documented on MarkSelfRewindReady.
@@ -99,8 +99,12 @@ type ConsensusManager struct {
 	// (then broadcasts are skipped — used by unit tests with no health stream).
 	broadcaster Broadcaster
 
-	// mu guards replicationPrimary, promoteRunning and leaderObservedAt only.
+	// mu guards replicationPrimary, promoteRunning, resignationRequestedAt and
+	// leaderObservedAt only.
 	mu sync.Mutex
+	// resignationRequestedAt is when a planned switchover (ResignLeadership)
+	// last asked this node to resign, or zero. See PrefersNotToLead.
+	resignationRequestedAt time.Time
 	// replicationPrimary is held in memory only (see the ReplicationPrimary proto
 	// comment). Populated by RPCs that inform this pooler about the cluster state
 	// (SetPrimary today; Promote via the same RecordTermPrimary entry point).
@@ -128,12 +132,6 @@ type ConsensusManager struct {
 	// the consensus cohort, holding a clustermetadatapb.CohortEligibilitySignal.
 	// Atomic; production writes are serialized by the action lock.
 	cohortEligibility atomic.Int32
-	// resigningLeadership is set by a planned switchover (ResignLeadership) and
-	// means this node would rather not lead while it is still the named leader.
-	// For simplicity only the postgres monitor clears it, once another leader is
-	// named, so it can outlive the switchover by a tick. That is deliberate: a
-	// late clear only costs a tie-break, an early one would drop the switchover.
-	resigningLeadership atomic.Bool
 	// suspectedDivergence marks that this node's WAL may have diverged from the
 	// cluster's chosen history, so the next restart-as-standby should run
 	// pg_rewind to drop potential phantom / non-durable WAL. Set when consensus
@@ -573,35 +571,48 @@ func (cm *ConsensusManager) MarkSelfRewindReady(selfID *clustermetadatapb.ID, ex
 	return true
 }
 
-// SetResigningLeadership records that this node is resigning in a planned
-// switchover, and broadcasts if that changed. Requires the action lock.
+// resignationTimeout bounds how long a planned switchover's request to resign
+// counts if leadership never moves, e.g. because this node was elected again
+// for having the most advanced WAL. It is only a tie-break, so a long bound is
+// harmless; an unbounded one would penalize the node at unrelated elections.
+const resignationTimeout = 5 * time.Minute
+
+// SetResigningLeadership records that a planned switchover asked this node to
+// resign, and broadcasts. Requires the action lock.
 func (cm *ConsensusManager) SetResigningLeadership(ctx context.Context) error {
 	if err := actionlock.AssertActionLockHeld(ctx); err != nil {
 		return err
 	}
-	if !cm.resigningLeadership.Swap(true) {
-		cm.broadcast()
-	}
+	cm.mu.Lock()
+	cm.resignationRequestedAt = time.Now()
+	cm.mu.Unlock()
+	cm.broadcast()
 	return nil
 }
 
-// ClearResigningLeadershipIfReplaced ends a switchover's resignation once the
-// highest rule this node knows names another leader, and reports whether it did.
-func (cm *ConsensusManager) ClearResigningLeadershipIfReplaced() bool {
-	if !cm.resigningLeadership.Load() {
-		return false
-	}
+// ForgetResignationIfReplaced drops a planned switchover's request to resign
+// once the highest rule this node knows names another leader: the switchover
+// is done, so being elected again later starts with no preference.
+func (cm *ConsensusManager) ForgetResignationIfReplaced() {
 	rule := cm.highestKnownRule()
 	if rule.GetLeaderId() == nil || consensus.RuleNamesLeader(rule, cm.id) {
-		return false
+		return
 	}
-	return cm.resigningLeadership.CompareAndSwap(true, false)
+	cm.mu.Lock()
+	cm.resignationRequestedAt = time.Time{}
+	cm.mu.Unlock()
 }
 
-// PrefersNotToLead reports whether a planned switchover is still moving
-// leadership off this node: it is resigning and is still the named leader.
-func (cm *ConsensusManager) PrefersNotToLead() bool {
-	return cm.resigningLeadership.Load() && consensus.RuleNamesLeader(cm.highestKnownRule(), cm.id)
+// PrefersNotToLead reports whether a planned switchover is moving leadership
+// off this node: it was asked to resign within resignationTimeout and is the
+// named leader. It stops counting while another leader is named, and
+// ForgetResignationIfReplaced drops it then.
+func (cm *ConsensusManager) PrefersNotToLead(now time.Time) bool {
+	cm.mu.Lock()
+	requestedAt := cm.resignationRequestedAt
+	cm.mu.Unlock()
+	return !requestedAt.IsZero() && now.Sub(requestedAt) < resignationTimeout &&
+		consensus.RuleNamesLeader(cm.highestKnownRule(), cm.id)
 }
 
 // CohortEligibility returns this node's self-reported cohort eligibility.

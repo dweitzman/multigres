@@ -52,9 +52,10 @@ func (pm *MultipoolerManager) buildAvailabilityStatus(facts *clustermetadatapb.A
 
 // leadershipPreference is PREFER_NOT while a planned switchover is moving
 // leadership off this node, or while it won't be a cohort member at all (for
-// example during graceful shutdown). Each reason ends on its own terms.
+// example during graceful shutdown). It is computed from current state each
+// time, so nothing needs clearing.
 func (pm *MultipoolerManager) leadershipPreference(cohort *clustermetadatapb.CohortEligibilityStatus) clustermetadatapb.LeadershipPreference {
-	if pm.consensusMgr.PrefersNotToLead() ||
+	if pm.consensusMgr.PrefersNotToLead(time.Now()) ||
 		cohort.GetSignal() == clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE {
 		return clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
 	}
@@ -812,6 +813,8 @@ func (pm *MultipoolerManager) SetPrimary(ctx context.Context, req *consensusdata
 	if err := pm.consensusMgr.RecordTermPrimary(ctx, rp); err != nil {
 		pm.logger.ErrorContext(ctx, "failed to record replication primary in SetPrimary", "error", err)
 	}
+	// Told to follow another leader: any planned switchover off this node is done.
+	pm.consensusMgr.ForgetResignationIfReplaced()
 
 	// If this pooler is (or is now being told it is) a cohort member, it must
 	// never resume WAL playback from the archive — only stream from the leader.
