@@ -419,7 +419,7 @@ func TestBootstrapInitialization(t *testing.T) {
 // itself as leader, else 0. Mirrors the semantics of the now-removed
 // commonconsensus.LeaderTerm.
 func leaderTerm(cs *clustermetadatapb.ConsensusStatus) int64 {
-	if commonconsensus.SelfConsensusRole(cs) != commonconsensus.ConsensusRoleLeader {
+	if commonconsensus.SelfIntendedRole(cs) != commonconsensus.ConsensusRoleLeader {
 		return 0
 	}
 	return commonconsensus.PossiblyUndecidedRule(cs.GetCurrentPosition().GetPosition()).GetRuleNumber().GetCoordinatorTerm()

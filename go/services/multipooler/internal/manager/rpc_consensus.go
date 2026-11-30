@@ -658,7 +658,7 @@ func (pm *MultipoolerManager) promoteLocked(ctx context.Context, req *consensusd
 	}
 
 	// Record optimistically, before the quorum-gated write below, so
-	// SelfConsensusRole/rewind-readiness don't stay stale until that write
+	// SelfIntendedRole/rewind-readiness don't stay stale until that write
 	// commits (which can deadlock recovery).
 	//
 	// This doesn't impact multigateway routing. It only matters if the write

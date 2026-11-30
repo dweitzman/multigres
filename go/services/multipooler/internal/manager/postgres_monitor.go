@@ -50,9 +50,9 @@ import (
 // rule has not yet committed to local WAL.
 //
 // TODO: decisions that must be write-safe (e.g. admitting writes, advertising a
-// rewind source) need the committed rule, not the highest *intended* rule — add a
-// highestCommittedRule companion that reads only the committed position's rule
-// so those callers don't act on not-yet-committed leadership.
+// rewind source) need the decided rule, not the highest *intended* rule — add a
+// highestDecidedRule companion that reads only the decided position's rule
+// so those callers don't act on not-yet-decided leadership.
 //
 // Both sources arrive as a single ConsensusStatus from getCachedConsensusStatus
 // (in-memory only — no postgres query, so this stays side-effect free for the
@@ -580,7 +580,7 @@ func (pm *MultipoolerManager) discoverPostgresState(ctx context.Context) (postgr
 			}
 		}
 		// Refresh the cached consensus position from postgres so this iteration's
-		// role decisions (highestIntendedRule / SelfConsensusRole read the cache)
+		// role decisions (highestIntendedRule / SelfIntendedRole read the cache)
 		// converge on current state rather than lagging the periodic Status RPC that
 		// otherwise refreshes it. If the position can't be read — postgres or the
 		// multischema is unreadable (readCurrentRule errors when current_rule is
@@ -1145,7 +1145,7 @@ func (pm *MultipoolerManager) determineRemedialAction(ctx context.Context, curre
 			// matching the "healthy and role-aligned" contract on PoolerServingStatus.
 			return remedialActionNone
 		}
-		role := commonconsensus.SelfConsensusRole(pm.consensusMgr.CachedConsensusStatus())
+		role := commonconsensus.SelfIntendedRole(pm.consensusMgr.CachedConsensusStatus())
 		if action := pm.determineRoleAction(role, currentState); action != remedialActionNone {
 			return action
 		}

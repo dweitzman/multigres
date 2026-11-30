@@ -88,7 +88,7 @@ and consensus state, which Multiorch uses. They apply to non-test code.
 | `disallowMultipoolerTypeForRouting`            | Reading `Type` / `GetType()` of a pooler topology record in the multigateway, multiorch or multiadmin services                     |
 | `disallowPoolerTypeEnumInGateway`              | Any `clustermetadata.PoolerType_*` constant in the multigateway                                                                    |
 | `disallowRoutingStateInOrch`                   | Reading `RoutingState` of a pooler topology record in multiorch                                                                    |
-| `disallowConsensusStateInGateway`              | Calling `consensus.SelfConsensusRole`, `IsActiveLeader` or `NamesSelfAsLeader` in the multigateway                                 |
+| `disallowConsensusStateInGateway`              | Calling `consensus.SelfIntendedRole`, `IsActiveLeader` or `NamesSelfAsLeader` in the multigateway                                  |
 | `disallowRawConsensusStatusReplicationPrimary` | Reading `ConsensusStatus.ReplicationPrimary` directly outside a `consensus` package; use `commonconsensus.ReplicationPrimaryOrNil` |
 | `onlyPoolerRecordPublishesMultipooler`         | Calling `RegisterMultipooler` anywhere but `pooler_record.go`, `go/common/topoclient` and tests                                    |
 

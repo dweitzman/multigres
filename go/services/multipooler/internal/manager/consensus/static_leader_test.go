@@ -34,7 +34,7 @@ func TestStaticLeaderStatus_IsActiveLeader(t *testing.T) {
 	status := staticLeaderStatus(id)
 
 	assert.True(t, commonconsensus.IsActiveLeader(status))
-	assert.Equal(t, commonconsensus.ConsensusRoleLeader, commonconsensus.SelfConsensusRole(status))
+	assert.Equal(t, commonconsensus.ConsensusRoleLeader, commonconsensus.SelfIntendedRole(status))
 }
 
 func TestStaticLeaderStatus_OtherPoolerIsNotLeader(t *testing.T) {

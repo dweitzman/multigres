@@ -58,7 +58,7 @@ func TestManagerStatus_NodeIdentityAndConsensus(t *testing.T) {
 
 		assert.Equal(t, setup.PrimaryMultipooler.Name, resp.GetConsensusStatus().GetId().GetName(), "PoolerId should match")
 		assert.Equal(t, "test-cell", resp.GetConsensusStatus().GetId().GetCell(), "Cell should match")
-		assert.Equal(t, consensus.ConsensusRoleLeader, consensus.SelfConsensusRole(resp.GetConsensusStatus()), "Primary should be consensus leader")
+		assert.Equal(t, consensus.ConsensusRoleLeader, consensus.SelfIntendedRole(resp.GetConsensusStatus()), "Primary should be consensus leader")
 	})
 
 	t.Run("standby", func(t *testing.T) {
@@ -68,7 +68,7 @@ func TestManagerStatus_NodeIdentityAndConsensus(t *testing.T) {
 
 		assert.Equal(t, setup.StandbyMultipooler.Name, resp.GetConsensusStatus().GetId().GetName(), "PoolerId should match")
 		assert.Equal(t, "test-cell", resp.GetConsensusStatus().GetId().GetCell(), "Cell should match")
-		assert.NotEqual(t, consensus.ConsensusRoleLeader, consensus.SelfConsensusRole(resp.GetConsensusStatus()), "Standby should not be consensus leader")
+		assert.NotEqual(t, consensus.ConsensusRoleLeader, consensus.SelfIntendedRole(resp.GetConsensusStatus()), "Standby should not be consensus leader")
 	})
 }
 

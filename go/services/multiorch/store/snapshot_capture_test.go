@@ -57,7 +57,7 @@ func flattenPoolers(shards []*snapshot.Shard) []*multiorchdatapb.PoolerHealthSta
 
 // primaryConsensusStatus builds a ConsensusStatus that names id as the leader
 // in its current rule with the given coordinator term. This is the minimal
-// fixture required for SelfConsensusRole to report ConsensusRoleLeader for a given pooler.
+// fixture required for SelfIntendedRole to report ConsensusRoleLeader for a given pooler.
 func primaryConsensusStatus(id *clustermetadatapb.ID, term int64) *clustermetadatapb.ConsensusStatus {
 	return &clustermetadatapb.ConsensusStatus{
 		Id: id,
@@ -121,7 +121,7 @@ func TestSnapshotShards_SinglePrimary(t *testing.T) {
 	assert.Equal(t, "testdb", analysis.GetMultipooler().GetShardRef().GetDatabase())
 	assert.Equal(t, "testtg", analysis.GetMultipooler().GetShardRef().GetTableGroup())
 	assert.Equal(t, "0", analysis.GetMultipooler().GetShardRef().GetShard())
-	assert.True(t, commonconsensus.SelfConsensusRole(analysis.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader)
+	assert.True(t, commonconsensus.SelfIntendedRole(analysis.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader)
 }
 
 func TestSnapshotShard_IsFrozenAtCapture(t *testing.T) {
@@ -244,14 +244,14 @@ func TestSnapshotShards_PrimaryWithReplicas(t *testing.T) {
 	// Find the primary analysis
 	var primaryAnalysis *multiorchdatapb.PoolerHealthState
 	for _, a := range analyses {
-		if commonconsensus.SelfConsensusRole(a.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
+		if commonconsensus.SelfIntendedRole(a.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
 			primaryAnalysis = a
 			break
 		}
 	}
 
 	require.NotNil(t, primaryAnalysis, "should find primary analysis")
-	assert.True(t, commonconsensus.SelfConsensusRole(primaryAnalysis.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader)
+	assert.True(t, commonconsensus.SelfIntendedRole(primaryAnalysis.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader)
 }
 
 func TestSnapshotShards_Replica(t *testing.T) {
@@ -322,7 +322,7 @@ func TestSnapshotShards_Replica(t *testing.T) {
 	// Exactly one of the two poolers claims leadership.
 	leaders := 0
 	for _, p := range sa.Poolers {
-		if commonconsensus.SelfConsensusRole(p.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
+		if commonconsensus.SelfIntendedRole(p.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
 			leaders++
 		}
 	}

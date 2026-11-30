@@ -231,7 +231,7 @@ func disallowWallClockInDeterministicPkgs(m dsl.Matcher) {
 // MultipoolerInfo is disallowed. The postgres recovery-mode role reported in a
 // pooler's health Status (Status.PoolerType) is also a different field.
 //
-// Use consensus instead (GetRoutingState() != nil / commonconsensus.SelfConsensusRole).
+// Use consensus instead (GetRoutingState() != nil / commonconsensus.SelfIntendedRole).
 //
 // TODO: broaden this to also ban reading Multipooler.ServingStatus (and Type
 // generally) off the etcd topology record anywhere in the repo.
@@ -309,7 +309,7 @@ func disallowRawConsensusStatusReplicationPrimary(m dsl.Matcher) {
 
 // disallowRoutingStateInOrch flags the multiorch reading a topology record's
 // routing_state. routing_state is a gateway-facing writability signal; orch must
-// derive leadership from consensus state (commonconsensus.SelfConsensusRole over
+// derive leadership from consensus state (commonconsensus.SelfIntendedRole over
 // the ConsensusStatus), never from the routing label. This is the routing-axis
 // sibling of disallowMultipoolerTypeForRouting (which bans the .Type label).
 // Test files are excluded.
@@ -323,12 +323,12 @@ func disallowRoutingStateInOrch(m dsl.Matcher) {
 				m["x"].Type.Is("*topoclient.MultipoolerInfo")) &&
 				m.File().PkgPath.Matches(`services/multiorch`) &&
 				!m.File().Name.Matches(`_test\.go$`)).
-		Report("do not consult routing_state in multiorch; derive leadership from consensus state (commonconsensus.SelfConsensusRole)")
+		Report("do not consult routing_state in multiorch; derive leadership from consensus state (commonconsensus.SelfIntendedRole)")
 }
 
 // disallowConsensusStateInGateway flags the multigateway consulting consensus
 // leadership. The gateway routes on writability (RoutingState) alone; consensus
-// state (the SelfConsensusRole / IsActiveLeader / NamesSelfAsLeader accessors over
+// state (the SelfIntendedRole / IsActiveLeader / NamesSelfAsLeader accessors over
 // a ConsensusStatus) is orch's domain and must not leak into routing decisions.
 // Mirror of disallowRoutingStateInOrch for the consensus axis. Test files are
 // excluded.
@@ -336,7 +336,7 @@ func disallowConsensusStateInGateway(m dsl.Matcher) {
 	m.Import("github.com/multigres/multigres/go/common/consensus")
 
 	m.Match(
-		`consensus.SelfConsensusRole($*_)`,
+		`consensus.SelfIntendedRole($*_)`,
 		`consensus.IsActiveLeader($*_)`,
 		`consensus.NamesSelfAsLeader($*_)`,
 	).Where(

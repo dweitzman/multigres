@@ -57,7 +57,7 @@ func (a *StaleLeaderAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, erro
 
 	// The shard's leader is the pooler named by the highest intended rule.
 	// Any reachable pooler whose own consensus status says it believes itself the
-	// leader of its term (SelfConsensusRole == ConsensusRoleLeader) but is not that named leader is
+	// leader of its term (SelfIntendedRole == ConsensusRoleLeader) but is not that named leader is
 	// a stale leader to be demoted.
 	//
 	// Demoting the others is safe even if the named leader has not been promoted
@@ -72,7 +72,7 @@ func (a *StaleLeaderAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, erro
 	var staleLeaders []*multiorchdatapb.PoolerHealthState
 	for _, pa := range sa.Poolers {
 		hs, ok := snapshot.HealthWithin(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
-		if !ok || commonconsensus.SelfConsensusRole(hs.GetConsensusStatus()) != commonconsensus.ConsensusRoleLeader {
+		if !ok || commonconsensus.SelfIntendedRole(hs.GetConsensusStatus()) != commonconsensus.ConsensusRoleLeader {
 			continue
 		}
 		if proto.Equal(poolerID(pa), leaderID) {

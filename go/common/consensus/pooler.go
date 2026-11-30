@@ -48,15 +48,17 @@ func (r ConsensusRole) String() string {
 	}
 }
 
-// SelfConsensusRole reports the pooler's role in the highest rule it knows
-// (HighestIntendedRule over this single status): leader if that rule names self,
-// follower if self is one of that rule's cohort members, observer otherwise
-// (including when cs, its ID, or any known rule is absent).
+// SelfIntendedRole reports the pooler's role in the highest rule it knows,
+// including one only recorded by RPC and not yet in its WAL
+// (HighestIntendedRule over this single status): what it believes, not
+// evidence. Leader if that rule names self, follower if self is one of that
+// rule's cohort members, observer otherwise (including when cs, its ID, or any
+// known rule is absent).
 //
 // Callers that only need a leader/non-leader answer compare against
 // ConsensusRoleLeader; keep follower and observer distinct otherwise, since
 // treating a non-cohort observer as a follower is a bug.
-func SelfConsensusRole(cs *clustermetadatapb.ConsensusStatus) ConsensusRole {
+func SelfIntendedRole(cs *clustermetadatapb.ConsensusStatus) ConsensusRole {
 	rule := PossiblyUndecidedRule(HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs}))
 	self := cs.GetId()
 	if self == nil {
@@ -96,5 +98,5 @@ func IsActiveLeader(cs *clustermetadatapb.ConsensusStatus) bool {
 		return false
 	}
 	// Not superseded: still the leader of the highest rule we know about.
-	return SelfConsensusRole(cs) == ConsensusRoleLeader
+	return SelfIntendedRole(cs) == ConsensusRoleLeader
 }

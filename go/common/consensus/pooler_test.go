@@ -22,7 +22,7 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 )
 
-func TestSelfConsensusRoleLeadership(t *testing.T) {
+func TestSelfIntendedRoleLeadership(t *testing.T) {
 	id := func(cell, name string) *clustermetadatapb.ID {
 		return &clustermetadatapb.ID{Cell: cell, Name: name}
 	}
@@ -122,7 +122,7 @@ func TestSelfConsensusRoleLeadership(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, SelfConsensusRole(tt.cs) == ConsensusRoleLeader)
+			assert.Equal(t, tt.want, SelfIntendedRole(tt.cs) == ConsensusRoleLeader)
 		})
 	}
 }
@@ -144,7 +144,7 @@ func TestConsensusRoleString(t *testing.T) {
 	}
 }
 
-func TestSelfConsensusRole(t *testing.T) {
+func TestSelfIntendedRole(t *testing.T) {
 	id := func(cell, name string) *clustermetadatapb.ID {
 		return &clustermetadatapb.ID{Cell: cell, Name: name}
 	}
@@ -227,7 +227,7 @@ func TestSelfConsensusRole(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, tt.want, SelfConsensusRole(tt.cs))
+			assert.Equal(t, tt.want, SelfIntendedRole(tt.cs))
 		})
 	}
 }
@@ -411,7 +411,7 @@ func TestLeaderTerm(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got int64
-			if SelfConsensusRole(tt.cs) == ConsensusRoleLeader {
+			if SelfIntendedRole(tt.cs) == ConsensusRoleLeader {
 				got = tt.cs.GetCurrentPosition().GetPosition().GetDecision().GetRuleNumber().GetCoordinatorTerm()
 			}
 			assert.Equal(t, tt.want, got)

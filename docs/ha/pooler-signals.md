@@ -56,8 +56,9 @@ Decided and proposed rules are evidence. "Decided" is this pooler's own record:
 a proposal can reach quorum before any pooler records it as decided. An intended rule isn't evidence
 that anything happened. HA judgments, such as whether a leader was demoted, and
 write safety use evidence only. Convergence, such as choosing whom to follow,
-may act on intent. Name helpers for the tiers they read: `HighestIntendedRule`
-and `SelfConsensusRole` include the intended rule.
+may act on intent. Helpers name the tiers they read: `HighestIntendedRule` and
+`SelfIntendedRole` include the intended rule; `HighestDecidedRule` and
+`IsActiveLeader` don't.
 
 ## Read order
 

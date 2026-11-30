@@ -1206,7 +1206,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 			r := report(t, ctx, pm, standby)
 			// Promote has already told the pooler it leads, by RPC, but
 			// postgres is still a standby: the window that must not convict.
-			require.Equal(t, commonconsensus.ConsensusRoleLeader, commonconsensus.SelfConsensusRole(r.Consensus),
+			require.Equal(t, commonconsensus.ConsensusRoleLeader, commonconsensus.SelfIntendedRole(r.Consensus),
 				"precondition: the pooler already believes it leads")
 			assert.False(t, ha.LeaderLeaving(r), "before pg_promote")
 			assert.Equal(t, ha.WriteBlockerPromoting, ha.LeaderWriteBlocker(r), "before pg_promote")

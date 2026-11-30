@@ -281,7 +281,7 @@ func TestPromotionHeldBeforePgPromoteIsNotInterrupted(t *testing.T) {
 				continue
 			}
 			cs := resp.GetConsensusStatus()
-			if commonconsensus.SelfConsensusRole(cs) == commonconsensus.ConsensusRoleLeader &&
+			if commonconsensus.SelfIntendedRole(cs) == commonconsensus.ConsensusRoleLeader &&
 				resp.GetAvailabilityStatus().GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY {
 				promoting = inst
 				rule := commonconsensus.HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs})

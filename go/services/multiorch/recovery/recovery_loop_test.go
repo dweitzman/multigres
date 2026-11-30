@@ -53,7 +53,7 @@ import (
 // health snapshots. tSelfIsLeader reports whether
 // the pooler's own consensus status names itself the leader.
 func tSelfIsLeader(p *multiorchdatapb.PoolerHealthState) bool {
-	return commonconsensus.SelfConsensusRole(p.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader
+	return commonconsensus.SelfIntendedRole(p.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader
 }
 
 func tWalReplayNotPaused(p *multiorchdatapb.PoolerHealthState) bool {
