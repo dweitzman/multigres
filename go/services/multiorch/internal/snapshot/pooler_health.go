@@ -48,7 +48,8 @@ type PoolerHealthState struct {
 	LastPostgresReadyTime *timestamppb.Timestamp
 
 	// AvailabilityStatus is from the most recent status response: the pooler's
-	// facts and intent.
+	// facts and intent. It has no getter: read it through Report, which adapts
+	// older poolers' reports.
 	AvailabilityStatus *clustermetadatapb.AvailabilityStatus
 
 	// StreamConnected is whether a health stream is currently active for this pooler.
@@ -112,13 +113,6 @@ func (h *PoolerHealthState) GetLastPostgresReadyTime() *timestamppb.Timestamp {
 		return nil
 	}
 	return h.LastPostgresReadyTime
-}
-
-func (h *PoolerHealthState) GetAvailabilityStatus() *clustermetadatapb.AvailabilityStatus {
-	if h == nil {
-		return nil
-	}
-	return h.AvailabilityStatus
 }
 
 func (h *PoolerHealthState) GetStreamConnected() bool {

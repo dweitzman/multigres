@@ -22,8 +22,11 @@ import (
 // go/common/ha functions, which hold all interpretation of it. Facts older
 // poolers report only in Status are filled in here.
 func (h *PoolerHealthState) Report() ha.PoolerReport {
+	if h == nil {
+		return ha.PoolerReport{}
+	}
 	return ha.PoolerReport{
 		Consensus:    h.GetConsensusStatus(),
-		Availability: withLegacyFacts(h.GetAvailabilityStatus(), h.GetStatus().GetPostgresStatus()),
+		Availability: withLegacyFacts(h.AvailabilityStatus, h.GetStatus().GetPostgresStatus()),
 	}
 }
