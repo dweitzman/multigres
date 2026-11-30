@@ -395,5 +395,16 @@ func TestPromotionFailedAfterPgPromoteIsReplaced(t *testing.T) {
 		return err == nil && leaderTerm(resp.GetConsensusStatus()) > abandonedTerm
 	}, 60*time.Second, 500*time.Millisecond, "a leader should be appointed above the abandoned term %d", abandonedTerm)
 
+	// The abandoned promotion itself is the reason, not the slower quorum-stall
+	// check that would also replace it eventually.
+	newPrimary := setup.GetMultipoolerInstance(newPrimaryName)
+	db := connectToPostgres(t, filepath.Join(newPrimary.Pgctld.PoolerDir, "pg_sockets"), newPrimary.Pgctld.PgPort)
+	defer db.Close()
+	var reason string
+	require.NoError(t, db.QueryRow(`SELECT reason FROM multigres.rule_history
+		WHERE event_type = 'promotion' AND coordinator_term > $1
+		ORDER BY coordinator_term, leader_subterm LIMIT 1`, abandonedTerm).Scan(&reason))
+	assert.Equal(t, "LeaderUnhealthy", reason)
+
 	setPostgresRestartsEnabled(t, primary, true)
 }
