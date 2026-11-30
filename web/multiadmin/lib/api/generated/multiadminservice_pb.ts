@@ -2399,6 +2399,16 @@ export class SwitchPrimaryRequest extends Message<SwitchPrimaryRequest> {
    */
   reason = "";
 
+  /**
+   * The leader to move off of, like Vitess's avoid_primary. If another pooler
+   * already leads, the switchover has happened (for example, on a retry) and
+   * SwitchPrimary returns it without resigning anyone. Unset resigns whichever
+   * pooler leads now, so a retry after a timeout would move leadership again.
+   *
+   * @generated from field: clustermetadata.ID avoid_leader_id = 3;
+   */
+  avoidLeaderId?: ID;
+
   constructor(data?: PartialMessage<SwitchPrimaryRequest>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2409,6 +2419,7 @@ export class SwitchPrimaryRequest extends Message<SwitchPrimaryRequest> {
   static readonly fields: FieldList = proto3.util.newFieldList(() => [
     { no: 1, name: "shard_ref", kind: "message", T: ShardRef },
     { no: 2, name: "reason", kind: "scalar", T: 9 /* ScalarType.STRING */ },
+    { no: 3, name: "avoid_leader_id", kind: "message", T: ID },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): SwitchPrimaryRequest {

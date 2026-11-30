@@ -16,6 +16,7 @@ package multiadmin
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/multigres/multigres/go/common/consensus"
@@ -55,10 +56,23 @@ func (s *MultiadminServer) findShardPrimary(ctx context.Context, shardRef *clust
 		shardRef.GetDatabase(), shardRef.GetTableGroup(), shardRef.GetShard())
 }
 
+const (
+	// coordinatorBackoffWindow is how long after a recruit a pooler rejects
+	// another one (checkRecentTermAcceptance); SwitchPrimary waits it out
+	// before quiescing writes.
+	coordinatorBackoffWindow = 4 * time.Second
+	// newLeaderWait bounds how long SwitchPrimary waits, after the old leader
+	// resigns, for multiorch to decide a new one.
+	newLeaderWait = 60 * time.Second
+	// poolerStatusTimeout bounds each Status call while waiting, so one hung
+	// pooler can't use up newLeaderWait.
+	poolerStatusTimeout = 2 * time.Second
+)
+
 // SwitchPrimary performs a graceful switchover: it quiesces writes on the
 // current leader, which then prefers not to lead and restarts as a standby, so
 // multiorch replaces it through the normal consensus flow. It returns once a
-// decided rule names another leader, and fails if the old leader is named
+// decided rule names another leader. It fails if the old leader is named
 // again or no new leader appears in time.
 func (s *MultiadminServer) SwitchPrimary(ctx context.Context, req *multiadminpb.SwitchPrimaryRequest) (*multiadminpb.SwitchPrimaryResponse, error) {
 	if req.GetShardRef() == nil {
@@ -66,63 +80,60 @@ func (s *MultiadminServer) SwitchPrimary(ctx context.Context, req *multiadminpb.
 	}
 	shardRef := req.GetShardRef()
 
-	// 1. Find the primary pooler for this shard.
 	leader, hasStandby, err := s.findShardPrimary(ctx, shardRef)
 	if err != nil {
 		return nil, err
 	}
-
+	if avoid := req.GetAvoidLeaderId(); avoid != nil && !sameMember(leader.Id, avoid) {
+		s.logger.InfoContext(ctx, "switch_primary: leadership already moved off the leader to avoid",
+			"avoid_leader", topoclient.ClusterIDString(avoid),
+			"leader", topoclient.ClusterIDString(leader.Id))
+		return &multiadminpb.SwitchPrimaryResponse{
+			OldLeaderId: proto.Clone(avoid).(*clustermetadatapb.ID),
+			NewLeaderId: proto.Clone(leader.Id).(*clustermetadatapb.ID),
+		}, nil
+	}
 	if !hasStandby {
 		return nil, status.Error(codes.FailedPrecondition, "no standby poolers available for promotion")
 	}
 
-	// 3. Pre-check: wait for the coordinator backoff window to clear before
-	// quiescing writes. The 4-second guard in checkRecentTermAcceptance rejects
-	// a new Recruit if a previous one completed too recently (e.g. bootstrap).
-	// Waiting here — before writes are frozen — avoids the pause that would
-	// otherwise sit while the old primary's postgres is still running and
-	// generating WAL.
-	// The leader's decided rule is also the baseline a new leader must beat.
-	const coordinatorBackoffWindow = 4 * time.Second
-	var baseline *clustermetadatapb.RuleNumber
-	if statusResp, err := s.rpcClient.Status(ctx, leader, &multipoolermanagerdatapb.StatusRequest{}); err == nil {
-		baseline = statusResp.GetConsensusStatus().GetCurrentPosition().GetPosition().GetDecision().GetRuleNumber()
-		if rev := statusResp.GetConsensusStatus().GetTermRevocation(); rev != nil {
-			if initAt := rev.GetCoordinatorInitiatedAt(); initAt != nil {
-				age := time.Since(initAt.AsTime())
-				if age < coordinatorBackoffWindow {
-					waitDur := coordinatorBackoffWindow - age + 500*time.Millisecond
-					s.logger.InfoContext(ctx, "switch_primary: coordinator backoff active, waiting before quiescing",
-						"wait", waitDur)
-					select {
-					case <-ctx.Done():
-						return nil, ctx.Err()
-					case <-time.After(waitDur):
-					}
-				}
+	leaderStatus, err := s.rpcClient.Status(ctx, leader, &multipoolermanagerdatapb.StatusRequest{})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "reading leader %s status: %v", topoclient.ClusterIDString(leader.Id), err)
+	}
+	// A new leader must be decided at a higher coordinator term than this.
+	baseline := leaderStatus.GetConsensusStatus().GetCurrentPosition().GetPosition().GetDecision().GetRuleNumber()
+
+	// Wait out the coordinator backoff window before quiescing writes, so the
+	// pause doesn't sit while the old primary is still generating WAL.
+	if initAt := leaderStatus.GetConsensusStatus().GetTermRevocation().GetCoordinatorInitiatedAt(); initAt != nil {
+		if age := time.Since(initAt.AsTime()); age < coordinatorBackoffWindow {
+			waitDur := coordinatorBackoffWindow - age + 500*time.Millisecond
+			s.logger.InfoContext(ctx, "switch_primary: coordinator backoff active, waiting before quiescing", "wait", waitDur)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(waitDur):
 			}
 		}
 	}
 
-	// 4. Quiesce writes and restart postgres as standby. ResignLeadership
-	// transitions to DRAINING (rejecting new queries with MTF01 so the
-	// gateway buffers and retries), drains existing write connections, stops
-	// postgres cleanly (sending the shutdown-checkpoint WAL to connected
-	// standbys), and restarts as a standby for multiorch to act on.
+	// Quiesce writes and restart postgres as standby. ResignLeadership
+	// transitions to DRAINING (rejecting new queries with MTF01 so the gateway
+	// buffers and retries), drains existing write connections, stops postgres
+	// cleanly (sending the shutdown-checkpoint WAL to connected standbys), and
+	// restarts as a standby for multiorch to act on.
 	s.logger.InfoContext(ctx, "switch_primary: resigning current leader",
 		"leader", topoclient.ClusterIDString(leader.Id),
 		"reason", req.GetReason())
-
 	resignResp, err := s.rpcClient.ResignLeadership(ctx, leader, &multipoolermanagerdatapb.ResignLeadershipRequest{})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "ResignLeadership failed: %v", err)
 	}
-
 	s.logger.InfoContext(ctx, "switch_primary: old leader resigned; waiting for a new leader",
 		"old_leader", topoclient.ClusterIDString(leader.Id),
 		"flush_lsn", resignResp.GetFlushLsn())
 
-	// 5. Wait for multiorch to name a new leader.
 	newLeader, err := s.waitForNewLeader(ctx, shardRef, leader.Id, baseline)
 	if err != nil {
 		return nil, err
@@ -130,24 +141,30 @@ func (s *MultiadminServer) SwitchPrimary(ctx context.Context, req *multiadminpb.
 	s.logger.InfoContext(ctx, "switch_primary: complete",
 		"old_leader", topoclient.ClusterIDString(leader.Id),
 		"new_leader", topoclient.ClusterIDString(newLeader))
-
 	return &multiadminpb.SwitchPrimaryResponse{
 		OldLeaderId: proto.Clone(leader.Id).(*clustermetadatapb.ID),
 		NewLeaderId: newLeader,
 	}, nil
 }
 
+// sameMember compares poolers by cell and name, the parts every source of an
+// ID (topology, rules, replication connections) fills in.
+func sameMember(a, b *clustermetadatapb.ID) bool {
+	return topoclient.ClusterIDString(a) == topoclient.ClusterIDString(b)
+}
+
 // waitForNewLeader polls the shard's poolers until a decided rule at a higher
-// coordinator term than baseline names a leader. It returns that leader, or an
-// error if the rule names oldLeader again or none appears within 30s. Only the
-// coordinator term counts: a leader-led rule (a subterm bump, such as a cohort
-// update) is not a new election. With no baseline, only another leader counts.
+// coordinator term than baseline names a leader, and returns it. It fails with
+// Aborted, which clients don't retry blindly, if that rule names oldLeader
+// again or none appears within newLeaderWait. Only the coordinator term counts:
+// a leader-led rule (a subterm bump, such as a cohort update) is not a new
+// election.
 func (s *MultiadminServer) waitForNewLeader(ctx context.Context, shardRef *clustermetadatapb.ShardRef, oldLeader *clustermetadatapb.ID, baseline *clustermetadatapb.RuleNumber) (*clustermetadatapb.ID, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, newLeaderWait)
 	defer cancel()
 	for _, err := range retry.New(100*time.Millisecond, time.Second).Attempts(ctx) {
 		if err != nil {
-			return nil, status.Errorf(codes.DeadlineExceeded,
+			return nil, status.Errorf(codes.Aborted,
 				"old leader %s resigned, but no new leader was decided: %v",
 				topoclient.ClusterIDString(oldLeader), err)
 		}
@@ -156,31 +173,35 @@ func (s *MultiadminServer) waitForNewLeader(ctx context.Context, shardRef *clust
 		if rule == nil || term <= baseline.GetCoordinatorTerm() {
 			continue
 		}
-		if !proto.Equal(rule.GetLeaderId(), oldLeader) {
-			return proto.Clone(rule.GetLeaderId()).(*clustermetadatapb.ID), nil
-		}
-		if baseline != nil {
+		if sameMember(rule.GetLeaderId(), oldLeader) {
 			return nil, status.Errorf(codes.Aborted,
 				"switchover did not move leadership: %s was named leader again at term %d",
 				topoclient.ClusterIDString(oldLeader), term)
 		}
+		return proto.Clone(rule.GetLeaderId()).(*clustermetadatapb.ID), nil
 	}
 	return nil, ctx.Err() // unreachable: Attempts only stops after yielding an error
 }
 
-// shardConsensusStatuses returns the consensus status of every reachable pooler
-// in the shard.
+// shardConsensusStatuses returns the consensus status of every pooler in the
+// shard that answers within poolerStatusTimeout, asking them in parallel.
 func (s *MultiadminServer) shardConsensusStatuses(ctx context.Context, shardRef *clustermetadatapb.ShardRef) []*clustermetadatapb.ConsensusStatus {
 	poolers, err := s.findShardPoolers(ctx, shardRef)
 	if err != nil {
 		return nil
 	}
-	var statuses []*clustermetadatapb.ConsensusStatus
-	for _, p := range poolers {
-		if resp, err := s.rpcClient.Status(ctx, p, &multipoolermanagerdatapb.StatusRequest{}); err == nil {
-			statuses = append(statuses, resp.GetConsensusStatus())
-		}
+	statuses := make([]*clustermetadatapb.ConsensusStatus, len(poolers))
+	var wg sync.WaitGroup
+	for i, p := range poolers {
+		wg.Go(func() {
+			callCtx, cancel := context.WithTimeout(ctx, poolerStatusTimeout)
+			defer cancel()
+			if resp, err := s.rpcClient.Status(callCtx, p, &multipoolermanagerdatapb.StatusRequest{}); err == nil {
+				statuses[i] = resp.GetConsensusStatus()
+			}
+		})
 	}
+	wg.Wait()
 	return statuses
 }
 

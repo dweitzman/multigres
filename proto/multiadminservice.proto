@@ -1427,6 +1427,12 @@ message SwitchPrimaryRequest {
 
   // Free-text reason recorded in rule_history for audit.
   string reason = 2;
+
+  // The leader to move off of, like Vitess's avoid_primary. If another pooler
+  // already leads, the switchover has happened (for example, on a retry) and
+  // SwitchPrimary returns it without resigning anyone. Unset resigns whichever
+  // pooler leads now, so a retry after a timeout would move leadership again.
+  clustermetadata.ID avoid_leader_id = 3;
 }
 
 // SwitchPrimaryResponse identifies the demoted pooler and its replacement.

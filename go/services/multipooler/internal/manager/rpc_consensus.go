@@ -180,6 +180,12 @@ func (pm *MultipoolerManager) ResignLeadership(ctx context.Context, req *multipo
 		pm.logger.WarnContext(ctx, "resign_leadership: failed to terminate write connections (non-fatal)", "error", err)
 	}
 
+	// TODO: verify the shard is writable (a recent quorum-acked write) before
+	// resigning, and refuse (FailedPrecondition) if not. Then the shutdown
+	// checkpoint below is likely to replicate; if it reaches no one, the next
+	// leader diverges from this node, which needs an expensive pg_rewind to
+	// rejoin. Consensus still protects the data; this only avoids the rewind.
+
 	// Declare that this node would rather not lead the next term, before postgres
 	// leaves primary mode: multiorch may start a failover as soon as it sees
 	// postgres in recovery, and must already know to prefer another candidate.

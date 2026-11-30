@@ -1848,6 +1848,14 @@ paths:
               additionalProperties: false
               description: SwitchPrimaryRequest identifies the shard and the audit reason for a graceful switchover.
               properties:
+                avoidLeaderId:
+                  $ref: '#/components/schemas/clustermetadata.ID'
+                  description: |-
+                    The leader to move off of, like Vitess's avoid_primary. If another pooler
+                     already leads, the switchover has happened (for example, on a retry) and
+                     SwitchPrimary returns it without resigning anyone. Unset resigns whichever
+                     pooler leads now, so a retry after a timeout would move leadership again.
+                  title: avoid_leader_id
                 reason:
                   description: Free-text reason recorded in rule_history for audit.
                   title: reason

@@ -55,6 +55,26 @@ func statusAtRule(term int64, leader *clustermetadatapb.ID) *multipoolermanagerd
 	}
 }
 
+// leaderStatusAtRule is statusAtRule for the leader, with the given cohort
+// members streaming from it.
+func leaderStatusAtRule(term int64, leader *clustermetadatapb.ID, streaming ...*clustermetadatapb.ID) *multipoolermanagerdatapb.StatusResponse {
+	resp := statusAtRule(term, leader)
+	resp.ConsensusStatus.CurrentPosition.Position.Decision.CohortMembers = append([]*clustermetadatapb.ID{leader}, streaming...)
+	resp.Status = &multipoolermanagerdatapb.Status{
+		PrimaryStatus: &multipoolermanagerdatapb.PrimaryStatus{ConnectedFollowers: streaming},
+	}
+	return resp
+}
+
+// failResign fails ResignLeadership and passes every other call through.
+type failResign struct {
+	*rpcclient.FakeClient
+}
+
+func (f failResign) ResignLeadership(context.Context, *clustermetadatapb.Multipooler, *multipoolermanagerdatapb.ResignLeadershipRequest) (*multipoolermanagerdatapb.ResignLeadershipResponse, error) {
+	return nil, status.Error(codes.Unavailable, "pooler unreachable")
+}
+
 func TestSwitchPrimary_NoShardRef(t *testing.T) {
 	s := newTestServer(t, "cell1")
 	_, err := s.SwitchPrimary(t.Context(), &multiadminpb.SwitchPrimaryRequest{})
@@ -129,7 +149,7 @@ func TestSwitchPrimary_Success(t *testing.T) {
 	fc.SetResignLeadershipResponse(primaryKey, &multipoolermanagerdatapb.ResignLeadershipResponse{
 		FlushLsn: "0/2000000",
 	})
-	fc.SetStatusResponse(primaryKey, statusAtRule(1, primary.Id))
+	fc.SetStatusResponse(primaryKey, leaderStatusAtRule(1, primary.Id, replica.Id))
 	fc.SetStatusResponse(topoclient.ComponentIDString(replica.Id), statusAtRule(2, replica.Id))
 	s.SetRPCClient(fc)
 
@@ -154,7 +174,7 @@ func TestSwitchPrimary_OldLeaderRenamed(t *testing.T) {
 	fc := rpcclient.NewFakeClient()
 	primaryKey := topoclient.ComponentIDString(primary.Id)
 	fc.SetResignLeadershipResponse(primaryKey, &multipoolermanagerdatapb.ResignLeadershipResponse{})
-	fc.SetStatusResponse(primaryKey, statusAtRule(1, primary.Id))
+	fc.SetStatusResponse(primaryKey, leaderStatusAtRule(1, primary.Id, replica.Id))
 	// The replica follows a newer rule that names the old leader again.
 	fc.SetStatusResponse(topoclient.ComponentIDString(replica.Id), statusAtRule(2, primary.Id))
 	s.SetRPCClient(fc)
@@ -180,7 +200,7 @@ func TestSwitchPrimary_LeaderLedRuleIsNotAFailure(t *testing.T) {
 	fc := rpcclient.NewFakeClient()
 	primaryKey := topoclient.ComponentIDString(primary.Id)
 	fc.SetResignLeadershipResponse(primaryKey, &multipoolermanagerdatapb.ResignLeadershipResponse{})
-	fc.SetStatusResponse(primaryKey, statusAtRule(1, primary.Id))
+	fc.SetStatusResponse(primaryKey, leaderStatusAtRule(1, primary.Id, replica.Id))
 	// A leader-led rule (same coordinator term, higher subterm) naming the old
 	// leader, e.g. a cohort update: keep waiting rather than fail.
 	leaderLed := statusAtRule(1, primary.Id)
@@ -192,7 +212,8 @@ func TestSwitchPrimary_LeaderLedRuleIsNotAFailure(t *testing.T) {
 		ShardRef: &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
 	})
 	require.Error(t, err)
-	assert.Equal(t, codes.DeadlineExceeded, status.Code(err), "a subterm bump must not read as re-promotion")
+	assert.Equal(t, codes.Aborted, status.Code(err), "a subterm bump must not read as re-promotion")
+	assert.Contains(t, err.Error(), "no new leader was decided")
 }
 
 func TestSwitchPrimary_NoNewLeader(t *testing.T) {
@@ -208,7 +229,7 @@ func TestSwitchPrimary_NoNewLeader(t *testing.T) {
 	fc := rpcclient.NewFakeClient()
 	primaryKey := topoclient.ComponentIDString(primary.Id)
 	fc.SetResignLeadershipResponse(primaryKey, &multipoolermanagerdatapb.ResignLeadershipResponse{})
-	fc.SetStatusResponse(primaryKey, statusAtRule(1, primary.Id))
+	fc.SetStatusResponse(primaryKey, leaderStatusAtRule(1, primary.Id, replica.Id))
 	fc.SetStatusResponse(topoclient.ComponentIDString(replica.Id), statusAtRule(1, primary.Id))
 	s.SetRPCClient(fc)
 
@@ -216,7 +237,7 @@ func TestSwitchPrimary_NoNewLeader(t *testing.T) {
 		ShardRef: &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
 	})
 	require.Error(t, err)
-	assert.Equal(t, codes.DeadlineExceeded, status.Code(err))
+	assert.Equal(t, codes.Aborted, status.Code(err), "not DeadlineExceeded, which a client might retry and resign the new leader")
 	assert.Contains(t, err.Error(), "no new leader was decided")
 }
 
@@ -236,7 +257,7 @@ func TestSwitchPrimary_BackoffWait(t *testing.T) {
 	primaryKey := topoclient.ComponentIDString(primary.Id)
 	// Report a TermRevocation initiated 3.6 seconds ago so the backoff path
 	// triggers but the remaining wait is small (~400 ms + 500 ms jitter).
-	primaryStatus := statusAtRule(1, primary.Id)
+	primaryStatus := leaderStatusAtRule(1, primary.Id, replica.Id)
 	primaryStatus.ConsensusStatus.TermRevocation = &clustermetadatapb.TermRevocation{
 		CoordinatorInitiatedAt: timestamppb.New(time.Now().Add(-3600 * time.Millisecond)),
 	}
@@ -264,6 +285,27 @@ func TestSwitchPrimary_ResignLeadershipError(t *testing.T) {
 	require.NoError(t, s.ts.CreateMultipooler(ctx, replica))
 
 	fc := rpcclient.NewFakeClient()
+	fc.SetStatusResponse(topoclient.ComponentIDString(primary.Id), leaderStatusAtRule(1, primary.Id, replica.Id))
+	s.SetRPCClient(failResign{fc})
+
+	_, err := s.SwitchPrimary(ctx, &multiadminpb.SwitchPrimaryRequest{
+		ShardRef: &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
+	})
+	require.Error(t, err)
+	assert.Equal(t, codes.Internal, status.Code(err))
+	assert.Contains(t, err.Error(), "ResignLeadership failed")
+}
+
+func TestSwitchPrimary_LeaderUnreachable(t *testing.T) {
+	ctx := t.Context()
+	s := newTestServer(t, "cell1")
+
+	primary := makeRoutedPooler("cell1", "mp-primary", clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY)
+	replica := makeRoutedPooler("cell1", "mp-replica", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	require.NoError(t, s.ts.CreateMultipooler(ctx, primary))
+	require.NoError(t, s.ts.CreateMultipooler(ctx, replica))
+
+	fc := rpcclient.NewFakeClient()
 	primaryKey := topoclient.ComponentIDString(primary.Id)
 	fc.Errors[primaryKey] = status.Error(codes.Unavailable, "pooler unreachable")
 	s.SetRPCClient(fc)
@@ -272,5 +314,56 @@ func TestSwitchPrimary_ResignLeadershipError(t *testing.T) {
 		ShardRef: &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
 	})
 	require.Error(t, err)
-	assert.Equal(t, codes.Internal, status.Code(err))
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+	for _, call := range fc.GetCallLog() {
+		assert.NotContains(t, call, "ResignLeadership", "never resign a leader whose status can't be read")
+	}
+}
+
+// TestSwitchPrimary_AvoidLeaderAlreadyMoved verifies that a retry naming the
+// leader to move off returns the current leader without resigning it.
+func TestSwitchPrimary_AvoidLeaderAlreadyMoved(t *testing.T) {
+	ctx := t.Context()
+	s := newTestServer(t, "cell1")
+
+	oldLeader := makeRoutedPooler("cell1", "mp-old", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	newLeader := makeRoutedPooler("cell1", "mp-new", clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY)
+	require.NoError(t, s.ts.CreateMultipooler(ctx, oldLeader))
+	require.NoError(t, s.ts.CreateMultipooler(ctx, newLeader))
+
+	fc := rpcclient.NewFakeClient()
+	s.SetRPCClient(fc)
+
+	resp, err := s.SwitchPrimary(ctx, &multiadminpb.SwitchPrimaryRequest{
+		ShardRef:      &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
+		AvoidLeaderId: oldLeader.Id,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "mp-old", resp.GetOldLeaderId().GetName())
+	assert.Equal(t, "mp-new", resp.GetNewLeaderId().GetName())
+	assert.Empty(t, fc.GetCallLog(), "nothing to resign")
+}
+
+// TestSwitchPrimary_AvoidLeaderStillLeads verifies that naming the current
+// leader as the one to avoid switches over as usual.
+func TestSwitchPrimary_AvoidLeaderStillLeads(t *testing.T) {
+	ctx := t.Context()
+	s := newTestServer(t, "cell1")
+
+	primary := makeRoutedPooler("cell1", "mp-primary", clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY)
+	replica := makeRoutedPooler("cell1", "mp-replica", clustermetadatapb.RoutingRole_ROUTING_ROLE_REPLICA)
+	require.NoError(t, s.ts.CreateMultipooler(ctx, primary))
+	require.NoError(t, s.ts.CreateMultipooler(ctx, replica))
+
+	fc := rpcclient.NewFakeClient()
+	fc.SetStatusResponse(topoclient.ComponentIDString(primary.Id), leaderStatusAtRule(1, primary.Id, replica.Id))
+	fc.SetStatusResponse(topoclient.ComponentIDString(replica.Id), statusAtRule(2, replica.Id))
+	s.SetRPCClient(fc)
+
+	resp, err := s.SwitchPrimary(ctx, &multiadminpb.SwitchPrimaryRequest{
+		ShardRef:      &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "default", Shard: "0-inf"},
+		AvoidLeaderId: primary.Id,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "mp-replica", resp.GetNewLeaderId().GetName())
 }
