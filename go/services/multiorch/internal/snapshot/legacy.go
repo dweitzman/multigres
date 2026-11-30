@@ -12,30 +12,32 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package store
+package snapshot
 
 import (
+	"google.golang.org/protobuf/proto"
+
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // This file adapts reports from older poolers. Delete it once no supported
 // pooler predates AvailabilityStatus.facts.
 
-// fillLegacyFacts copies postgres status from Status into AvailabilityStatus
-// facts for older poolers that only report it in Status, so HA decisions read
-// one place. Remove once every supported pooler reports the fact.
-func fillLegacyFacts(h *snapshot.PoolerHealthState) {
-	st := h.GetStatus().GetPostgresStatus()
+// withLegacyFacts returns av with postgres status copied from Status when an
+// older pooler reports it only there. Delete once every supported pooler
+// reports AvailabilityStatus.facts.
+func withLegacyFacts(av *clustermetadatapb.AvailabilityStatus, st clustermetadatapb.PostgresStatus) *clustermetadatapb.AvailabilityStatus {
 	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN ||
-		h.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {
-		return
+		av.GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {
+		return av
 	}
-	if h.AvailabilityStatus == nil {
-		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
+	filled := &clustermetadatapb.AvailabilityStatus{}
+	if av != nil {
+		filled = proto.Clone(av).(*clustermetadatapb.AvailabilityStatus)
 	}
-	if h.AvailabilityStatus.Facts == nil {
-		h.AvailabilityStatus.Facts = &clustermetadatapb.AvailabilityFacts{}
+	if filled.Facts == nil {
+		filled.Facts = &clustermetadatapb.AvailabilityFacts{}
 	}
-	h.AvailabilityStatus.Facts.PostgresStatus = st
+	filled.Facts.PostgresStatus = st
+	return filled
 }

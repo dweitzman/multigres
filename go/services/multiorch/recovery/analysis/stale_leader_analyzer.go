@@ -74,7 +74,7 @@ func (a *StaleLeaderAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, erro
 		if !ok || commonconsensus.SelfIntendedRole(hs.GetConsensusStatus()) != commonconsensus.ConsensusRoleLeader {
 			continue
 		}
-		if proto.Equal(poolerID(pa), leaderID) {
+		if proto.Equal(pa.ID(), leaderID) {
 			continue
 		}
 		staleLeaders = append(staleLeaders, pa)
@@ -96,10 +96,10 @@ func (a *StaleLeaderAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, erro
 		problems = append(problems, types.Problem{
 			Code:      types.ProblemStaleLeader,
 			CheckName: "StaleLeader",
-			PoolerID:  poolerID(stale),
+			PoolerID:  stale.ID(),
 			ShardRef:  sa.ShardRef,
 			Description: fmt.Sprintf("Stale leader detected: %s (stale_leader_position %s) is stale, current leader %s (leader_position %s)",
-				poolerID(stale).Name,
+				stale.ID().Name,
 				commonconsensus.FormatRulePosition(stale.GetConsensusStatus().GetCurrentPosition().GetPosition()),
 				leaderID.Name,
 				sa.HighestIntendedRule().String()),

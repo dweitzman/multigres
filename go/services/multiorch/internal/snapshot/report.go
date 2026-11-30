@@ -4,7 +4,7 @@
 // you may not use this file except in compliance with the License.
 // You may obtain a copy of the License at
 //
-// http://www.apache.org/licenses/LICENSE-2.0
+//     http://www.apache.org/licenses/LICENSE-2.0
 //
 // Unless required by applicable law or agreed to in writing, software
 // distributed under the License is distributed on an "AS IS" BASIS,
@@ -12,18 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package types
+package snapshot
 
 import (
 	"github.com/multigres/multigres/go/common/ha"
-	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
-// HAReport is the part of a pooler's health state that HA decisions read; pass
-// it to the go/common/ha interpretation functions.
-func HAReport(p *snapshot.PoolerHealthState) ha.PoolerReport {
+// Report is what the pooler reported for HA decisions; pass it to the
+// go/common/ha functions, which hold all interpretation of it. Facts older
+// poolers report only in Status are filled in here.
+func (h *PoolerHealthState) Report() ha.PoolerReport {
 	return ha.PoolerReport{
-		Consensus:    p.GetConsensusStatus(),
-		Availability: p.GetAvailabilityStatus(),
+		Consensus:    h.GetConsensusStatus(),
+		Availability: withLegacyFacts(h.GetAvailabilityStatus(), h.GetStatus().GetPostgresStatus()),
 	}
 }

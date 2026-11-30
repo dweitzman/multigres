@@ -18,7 +18,7 @@ import (
 	"time"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
-	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
+	"github.com/multigres/multigres/go/common/ha"
 )
 
 // observationAge reports how long ago — on the orchestrator's clock — h's
@@ -81,7 +81,7 @@ func LeaderWritesProgressing(leader *PoolerHealthState, intendedRule commonconse
 	if !ok || age > freshness {
 		return false
 	}
-	if leader.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY {
+	if !ha.PostgresIsPrimary(leader.Report()) {
 		return false
 	}
 	return intendedRule.IsDecided()

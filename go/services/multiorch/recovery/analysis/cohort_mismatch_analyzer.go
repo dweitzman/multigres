@@ -87,7 +87,7 @@ func (a *CohortMismatchAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, e
 
 	var problems []types.Problem
 	for _, pa := range sa.Poolers {
-		id := poolerID(pa)
+		id := pa.ID()
 		key := topoclient.ComponentIDString(id)
 		// Removal candidates: current cohort members signaling INELIGIBLE.
 		if _, inCohort := cohortIDs[key]; inCohort {
@@ -115,7 +115,7 @@ func (a *CohortMismatchAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, e
 			// and UpdateConsensusRule's compare-and-swap means only one
 			// removal lands per cycle regardless — the rest fail the CAS and
 			// retry next cycle against the now-changed cohort.
-			if ha.CohortIneligible(pa.GetAvailabilityStatus()) &&
+			if ha.CohortIneligible(pa.Report()) &&
 				commonconsensus.IsCohortMemberRemovalSafe(intendedRule, id) {
 				problems = append(problems, types.Problem{
 					Code:           types.ProblemCohortMemberIneligible,
@@ -222,7 +222,7 @@ func (a *CohortMismatchAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, e
 // be added: it must be a non-leader REPLICA, initialized, actively streaming
 // from the leader, and not signaling INELIGIBLE.
 //
-// The "actively streaming" requirement (walReceiverStreaming, not merely
+// The "actively streaming" requirement (WalReceiverStreaming, not merely
 // primary_conninfo set + replay unpaused) is load-bearing for restore_command
 // safety: admission clears the joining member's restore_command (ReconcileCohort
 // re-issues SetPrimary, which clears it once the node is named in the rule). A
@@ -253,12 +253,12 @@ func (a *CohortMismatchAnalyzer) isAdditionCandidate(sa *snapshot.Shard, pa *sna
 	}
 	// Replication must be configured and not stopped — otherwise the standby
 	// can't acknowledge writes and adding it would degrade durability.
-	if primaryConnInfoHost(pa) == "" || !walReplayNotPaused(pa) {
+	if pa.PrimaryConnInfoHost() == "" || !pa.WalReplayNotPaused() {
 		return false
 	}
 	// The WAL receiver must actually be streaming from the leader — configured
 	// + replaying also matches a node still catching up from the archive, and
 	// admitting such a node would clear its restore_command mid-catch-up. See
 	// the doc comment above.
-	return walReceiverStreaming(pa)
+	return pa.WalReceiverStreaming()
 }

@@ -28,8 +28,8 @@ import (
 // INELIGIBLE (see runFailover).
 func filterCohortIneligible(cohort []*snapshot.PoolerHealthState) (eligible []*snapshot.PoolerHealthState, ineligible []string) {
 	for _, p := range cohort {
-		if ha.CohortIneligible(p.GetAvailabilityStatus()) {
-			ineligible = append(ineligible, p.GetMultipooler().GetId().GetName())
+		if ha.CohortIneligible(p.Report()) {
+			ineligible = append(ineligible, p.ID().GetName())
 			continue
 		}
 		eligible = append(eligible, p)

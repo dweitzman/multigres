@@ -158,7 +158,6 @@ func applyStatusFields(h *snapshot.PoolerHealthState, status *multipoolermanager
 	} else {
 		h.AvailabilityStatus = nil
 	}
-	fillLegacyFacts(h)
 	if cs := status.GetConsensusStatus(); cs != nil {
 		h.ConsensusStatus = proto.Clone(cs).(*clustermetadatapb.ConsensusStatus)
 	} else {

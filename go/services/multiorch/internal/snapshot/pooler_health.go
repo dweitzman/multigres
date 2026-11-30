@@ -15,6 +15,8 @@
 package snapshot
 
 import (
+	"time"
+
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -138,4 +140,80 @@ func (h *PoolerHealthState) GetStreamSnapshotsReceived() int64 {
 		return 0
 	}
 	return h.StreamSnapshotsReceived
+}
+
+// ID returns the pooler's ID, or nil if the record has none.
+func (h *PoolerHealthState) ID() *clustermetadatapb.ID {
+	return h.GetMultipooler().GetId()
+}
+
+// Endpoint returns the pooler's postgres host and port; host is "" when it has
+// not reported a hostname.
+func (h *PoolerHealthState) Endpoint() (host string, port int32) {
+	return h.GetMultipooler().GetHostname(), h.GetMultipooler().GetPortMap()["postgres"]
+}
+
+// ObservedWithin reports whether the pooler's most recent successful health
+// snapshot is within maxAge of now on the orchestrator clock. A pooler never
+// observed is not within any age. LastSeen advances only on a successful
+// snapshot, so a brief stream interruption does not change this until the
+// observation ages out.
+func (h *PoolerHealthState) ObservedWithin(now time.Time, maxAge time.Duration) bool {
+	_, ok := HealthWithin(h, now, maxAge)
+	return ok
+}
+
+// FreshAndInitialized reports whether the pooler's report is recent and its
+// postgres initialized: the bar for using the report as evidence at all. It
+// says nothing about whether the pooler could be recruited.
+func (h *PoolerHealthState) FreshAndInitialized(now time.Time, freshness time.Duration) bool {
+	return h.ObservedWithin(now, freshness) && h.GetStatus().GetIsInitialized()
+}
+
+// WalReplayNotPaused reports whether the standby's WAL replay is active. A
+// pooler with no replication status returns false; callers that distinguish an
+// unavailable observation from a negative one must check for nil first.
+func (h *PoolerHealthState) WalReplayNotPaused() bool {
+	rs := h.GetStatus().GetReplicationStatus()
+	if rs == nil {
+		return false
+	}
+	return !rs.GetIsWalReplayPaused()
+}
+
+// PrimaryConnInfoHost returns the standby's configured primary host, or "" if
+// replication is not configured.
+func (h *PoolerHealthState) PrimaryConnInfoHost() string {
+	return h.GetStatus().GetReplicationStatus().GetPrimaryConnInfo().GetHost()
+}
+
+// WalReceiverActive reports whether the standby's WAL receiver is streaming or
+// waiting ("waiting" is connected with nothing new to send). Any other status
+// means the receiver isn't running, e.g. it hit FATAL on a diverged timeline
+// and exited, leaving primary_conninfo on disk.
+func (h *PoolerHealthState) WalReceiverActive() bool {
+	rs := h.GetStatus().GetReplicationStatus()
+	if rs == nil {
+		return false
+	}
+	return rs.GetWalReceiverStatus() == "streaming" || rs.GetWalReceiverStatus() == "waiting"
+}
+
+// WalReceiverStreaming is a stricter WalReceiverActive: it also rejects
+// "streaming" before any WAL has arrived (the FATAL-retry flicker after a
+// reconnect). Cohort admission needs it: a member must advance by streaming,
+// never from the archive.
+func (h *PoolerHealthState) WalReceiverStreaming() bool {
+	rs := h.GetStatus().GetReplicationStatus()
+	if rs == nil {
+		return false
+	}
+	switch rs.GetWalReceiverStatus() {
+	case "waiting":
+		return true
+	case "streaming":
+		return rs.GetLastReceiveLsn() != ""
+	default:
+		return false
+	}
 }

@@ -69,7 +69,7 @@ func TestCohortIneligible(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, CohortIneligible(tc.av))
+			assert.Equal(t, tc.want, CohortIneligible(PoolerReport{Availability: tc.av}))
 		})
 	}
 }
@@ -222,13 +222,13 @@ func TestLeaderLeaving(t *testing.T) {
 }
 
 func TestPrefersNotToLead(t *testing.T) {
-	assert.False(t, PrefersNotToLead(nil), "older poolers state no preference")
-	assert.False(t, PrefersNotToLead(&clustermetadatapb.AvailabilityStatus{}))
-	assert.True(t, PrefersNotToLead(&clustermetadatapb.AvailabilityStatus{
+	assert.False(t, PrefersNotToLead(PoolerReport{}), "older poolers state no preference")
+	assert.False(t, PrefersNotToLead(PoolerReport{Availability: &clustermetadatapb.AvailabilityStatus{}}))
+	assert.True(t, PrefersNotToLead(PoolerReport{Availability: &clustermetadatapb.AvailabilityStatus{
 		Intent: &clustermetadatapb.AvailabilityIntent{
 			LeadershipPreference: clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT,
 		},
-	}))
+	}}))
 }
 
 func TestLeaderWriteBlocker(t *testing.T) {

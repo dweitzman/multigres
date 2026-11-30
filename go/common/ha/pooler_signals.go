@@ -36,7 +36,7 @@ type PoolerReport struct {
 // serve in the cohort, or (older poolers) it requested demotion. The leader
 // states this itself, so a fresher report can't refute it.
 func LeaderLeaving(r PoolerReport) bool {
-	return CohortIneligible(r.Availability) || legacyRequestedDemotion(r)
+	return CohortIneligible(r) || legacyRequestedDemotion(r)
 }
 
 // WriteBlocker is what, by a leader's own report, keeps it from accepting
@@ -167,13 +167,29 @@ func postgresIsStandby(av *clustermetadatapb.AvailabilityStatus) bool {
 // as a cohort member. UNKNOWN (including from poolers that don't publish the
 // field) and ELIGIBLE both return false. Eligibility is a current intent and
 // not term-gated; staleness comes from the freshness of the surrounding report.
-func CohortIneligible(av *clustermetadatapb.AvailabilityStatus) bool {
-	signal := av.GetCohortEligibilityStatus().GetSignal()
+func CohortIneligible(r PoolerReport) bool {
+	signal := r.Availability.GetCohortEligibilityStatus().GetSignal()
 	return signal == clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE
 }
 
 // PrefersNotToLead reports whether a pooler would rather another candidate lead.
 // It only orders otherwise-equal candidates; see LeadershipPreference.
-func PrefersNotToLead(av *clustermetadatapb.AvailabilityStatus) bool {
-	return av.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
+func PrefersNotToLead(r PoolerReport) bool {
+	return r.Availability.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
+}
+
+// AcceptsRecruit reports whether, by its report, a pooler would accept a
+// Recruit: it is cohort-eligible, has a known position, and isn't blocked
+// catching up after a pg_rewind. The pooler enforces the same checks, so this
+// guards nothing; it keeps feasibility judgments from counting members a real
+// Recruit would refuse. Whether the report is recent is the caller's question.
+func AcceptsRecruit(r PoolerReport) bool {
+	return !CohortIneligible(r) &&
+		r.Consensus.GetCurrentPosition() != nil &&
+		r.Consensus.GetRecruitBlockedUntil() == nil
+}
+
+// PostgresIsPrimary reports whether the pooler's postgres is out of recovery.
+func PostgresIsPrimary(r PoolerReport) bool {
+	return postgresIsPrimary(r.Availability)
 }

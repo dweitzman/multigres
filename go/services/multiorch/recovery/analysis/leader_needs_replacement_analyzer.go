@@ -136,13 +136,13 @@ func followerStreamingFromLeader(sa *snapshot.Shard, replica *snapshot.PoolerHea
 // stream interruption does not read as a dead leader while a genuinely stalled
 // stream does.
 func intendedLeaderObservedLive(sa *snapshot.Shard) bool {
-	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderLivenessFreshness)
+	return sa.IntendedLeaderHealth().ObservedWithin(sa.Now, sa.AvailabilityPolicy.LeaderLivenessFreshness)
 }
 
 // intendedLeaderLeaving reports whether the leader is leaving: it says so in its
 // report (see ha.LeaderLeaving), or it finished a graceful shutdown.
 func intendedLeaderLeaving(sa *snapshot.Shard, leaderID *clustermetadatapb.ID) bool {
-	return ha.LeaderLeaving(types.HAReport(sa.IntendedLeaderHealth())) || intendedLeaderShutdownTombstoned(sa, leaderID)
+	return ha.LeaderLeaving(sa.IntendedLeaderHealth().Report()) || intendedLeaderShutdownTombstoned(sa, leaderID)
 }
 
 // intendedLeaderStatic reports whether the leader leads without consensus
@@ -187,9 +187,9 @@ func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
 // TODO: also require the leader's recorded position to carry the intended rule.
 func intendedLeaderServing(sa *snapshot.Shard) bool {
 	blocker := intendedLeaderWriteBlocker(sa)
-	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
+	return sa.IntendedLeaderHealth().ObservedWithin(sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
 		intendedLeaderPostgresReady(sa) &&
-		!ha.LeaderLeaving(types.HAReport(sa.IntendedLeaderHealth())) &&
+		!ha.LeaderLeaving(sa.IntendedLeaderHealth().Report()) &&
 		(blocker == ha.WriteBlockerNone || blocker == ha.WriteBlockerPromoting)
 }
 
@@ -211,7 +211,7 @@ func intendedLeaderLastPostgresReadyTime(sa *snapshot.Shard) time.Time {
 // intendedLeaderWriteBlocker reports what, by its last snapshot, keeps the leader
 // from accepting writes (see ha.LeaderWriteBlocker).
 func intendedLeaderWriteBlocker(sa *snapshot.Shard) ha.WriteBlocker {
-	return ha.LeaderWriteBlocker(types.HAReport(sa.IntendedLeaderHealth()))
+	return ha.LeaderWriteBlocker(sa.IntendedLeaderHealth().Report())
 }
 
 // writeBlockerVerdict judges what the live leader's own report says keeps it
@@ -542,7 +542,7 @@ const (
 // pointed at the leader and can report it unreachable — recruitability is a
 // feasibility concern (recruitableCohort), not detection.
 func (a *LeaderNeedsReplacementAnalyzer) classifyFollowerToLeader(sa *snapshot.Shard, pa *snapshot.PoolerHealthState, leaderID *clustermetadatapb.ID, primaryHost string, primaryPort int32) followerLeaderRelation {
-	if !observationFresh(pa, sa.Now, sa.AvailabilityPolicy.FollowerStreamFreshness) {
+	if !pa.ObservedWithin(sa.Now, sa.AvailabilityPolicy.FollowerStreamFreshness) {
 		return relationUnaware
 	}
 	if followerStreamingFromLeader(sa, pa, primaryHost, primaryPort) {
@@ -602,7 +602,7 @@ func (a *LeaderNeedsReplacementAnalyzer) receiveLsnStillAdvancing(sa *snapshot.S
 	if leader == nil {
 		return false
 	}
-	primaryHost, primaryPort := leaderEndpoint(leader)
+	primaryHost, primaryPort := leader.Endpoint()
 
 	leaderKey := topoclient.ComponentIDString(leaderID)
 	var vouching []*clustermetadatapb.ID
@@ -661,7 +661,7 @@ func (a *LeaderNeedsReplacementAnalyzer) classifyCohortReachability(sa *snapshot
 		// No leader identity to check followers against — no evidence either way.
 		return nil, nil
 	}
-	primaryHost, primaryPort := leaderEndpoint(leader)
+	primaryHost, primaryPort := leader.Endpoint()
 	leaderKey := topoclient.ComponentIDString(leaderID)
 
 	for _, member := range cohort {
@@ -728,11 +728,11 @@ func cohortSatisfying(sa *snapshot.Shard, cohort []*clustermetadatapb.ID, exclud
 // freshInitializedCohort returns the outgoing-cohort members we currently
 // have a fresh, initialized observation for — i.e. members whose report is
 // usable evidence, regardless of whether they could actually be recruited
-// (see freshAndInitialized's doc). Used only to judge "do we have any
+// (see PoolerHealthState.FreshAndInitialized). Used only to judge "do we have any
 // trustworthy signal at all," not recruitment feasibility.
 func freshInitializedCohort(sa *snapshot.Shard, cohort []*clustermetadatapb.ID, exclude *clustermetadatapb.ID) []*clustermetadatapb.ID {
 	return cohortSatisfying(sa, cohort, exclude, func(pa *snapshot.PoolerHealthState) bool {
-		return freshAndInitialized(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
+		return pa.FreshAndInitialized(sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
 	})
 }
 
@@ -755,7 +755,7 @@ func recruitableCohort(sa *snapshot.Shard, cohort []*clustermetadatapb.ID, exclu
 // convict the leader (see emitFailover, which reports NoHealthyCohortMembers then).
 // This asks freshness/initialization, not recruitability — a draining or
 // recruit-blocked pooler's report is still real, trustworthy evidence; it just
-// can't win a Recruit round (see freshAndInitialized vs recruitable).
+// can't win a Recruit round (see PoolerHealthState.FreshAndInitialized vs recruitable).
 //
 // This is exactly freshInitializedCohort being non-empty: the leader is itself a
 // cohort member (the rule's CohortMembers includes it, which is why emitFailover

@@ -112,7 +112,7 @@ func postgresReadyLess(healthByID map[string]*snapshot.PoolerHealthState) func(a
 // as leader, not the quorum denominator.
 func poolerHealthStateLess(healthByID map[string]*snapshot.PoolerHealthState) func(a, b *clustermetadatapb.ConsensusStatus) bool {
 	prefersNot := func(cs *clustermetadatapb.ConsensusStatus) bool {
-		return ha.PrefersNotToLead(healthByID[topoclient.ClusterIDString(cs.GetId())].GetAvailabilityStatus())
+		return ha.PrefersNotToLead(healthByID[topoclient.ClusterIDString(cs.GetId())].Report())
 	}
 	failoverSlotsReady := func(cs *clustermetadatapb.ConsensusStatus) int32 {
 		h := healthByID[topoclient.ClusterIDString(cs.GetId())]
