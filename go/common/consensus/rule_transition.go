@@ -18,6 +18,31 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 )
 
+// A pooler knows of a rule from two sources, and these select one:
+//   - WALTransition: the rule in its own WAL, which only a leader writes, so
+//     it is evidence;
+//   - RecordedTransition: the rule it was told by RPC (ReplicationPrimary),
+//     which no WAL need hold yet;
+//   - IntendedTransition: the higher of the two, which is what the pooler
+//     believes but not evidence.
+// Each is a RuleTransition, whose methods then say which half (the decision,
+// or the rule it is heading to) a question reads.
+
+// WALTransition is the rule in cs's own WAL.
+func WALTransition(cs *clustermetadatapb.ConsensusStatus) RuleTransition {
+	return NewRuleTransition(cs.GetCurrentPosition().GetPosition())
+}
+
+// RecordedTransition is the rule cs was told by RPC, or empty.
+func RecordedTransition(cs *clustermetadatapb.ConsensusStatus) RuleTransition {
+	return NewRuleTransition(ReplicationPrimaryOrNil(cs).GetPosition())
+}
+
+// IntendedTransition is the higher of cs's WAL and recorded rules.
+func IntendedTransition(cs *clustermetadatapb.ConsensusStatus) RuleTransition {
+	return NewRuleTransition(HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs}))
+}
+
 // RuleTransition is a RulePosition read as a transition: a settled decision and,
 // while a rule change is in flight, the proposal that will replace it. Its methods
 // make the caller say which half it means instead of reaching into the proto;
@@ -77,10 +102,29 @@ func (t RuleTransition) PossiblyUndecidedRule() *clustermetadatapb.ShardRule {
 	return PossiblyUndecidedRule(t.pos)
 }
 
-// IntendedLeaderID is the leader the shard is heading to: the one the proposal
+// LeaderID is the leader of the rule t is heading to: the one the proposal
 // names if one is outstanding, otherwise the decision's. Nil if there is no rule.
-func (t RuleTransition) IntendedLeaderID() *clustermetadatapb.ID {
+func (t RuleTransition) LeaderID() *clustermetadatapb.ID {
 	return t.PossiblyUndecidedRule().GetLeaderId()
+}
+
+// RoleOf reports id's role in the rule t is heading to (PossiblyUndecidedRule):
+// leader if it names id, follower if id is one of its cohort members, observer
+// otherwise.
+func (t RuleTransition) RoleOf(id *clustermetadatapb.ID) ConsensusRole {
+	rule := t.PossiblyUndecidedRule()
+	if id == nil {
+		return ConsensusRoleObserver
+	}
+	if RuleNamesLeader(rule, id) {
+		return ConsensusRoleLeader
+	}
+	for _, member := range rule.GetCohortMembers() {
+		if idsEqual(member, id) {
+			return ConsensusRoleFollower
+		}
+	}
+	return ConsensusRoleObserver
 }
 
 // Compare returns negative, zero or positive as t is behind, equal to, or ahead

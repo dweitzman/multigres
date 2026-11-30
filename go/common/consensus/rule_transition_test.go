@@ -38,7 +38,7 @@ func TestRuleTransition_ZeroValueIsEmpty(t *testing.T) {
 	assert.Nil(t, zero.Decision())
 	assert.Nil(t, zero.Proposal())
 	assert.Nil(t, zero.PossiblyUndecidedRule())
-	assert.Nil(t, zero.IntendedLeaderID())
+	assert.Nil(t, zero.LeaderID())
 	assert.Equal(t, "none", zero.String())
 }
 
@@ -73,7 +73,7 @@ func TestRuleTransition_Decided(t *testing.T) {
 	assert.Same(t, pos.Decision, tr.Decision())
 	assert.Nil(t, tr.Proposal())
 	assert.Same(t, pos.Decision, tr.PossiblyUndecidedRule())
-	assert.Equal(t, "a", tr.IntendedLeaderID().GetName())
+	assert.Equal(t, "a", tr.LeaderID().GetName())
 	assert.Equal(t, "5.0", tr.String())
 }
 
@@ -85,7 +85,7 @@ func TestRuleTransition_UndecidedNamesTheProposal(t *testing.T) {
 	assert.Same(t, pos.Decision, tr.Decision())
 	assert.Same(t, pos.Proposal, tr.Proposal())
 	assert.Same(t, pos.Proposal, tr.PossiblyUndecidedRule())
-	assert.Equal(t, "new", tr.IntendedLeaderID().GetName())
+	assert.Equal(t, "new", tr.LeaderID().GetName())
 	assert.Equal(t, "old", tr.Decision().GetLeaderId().GetName())
 	assert.Equal(t, "5.0 proposal=6.0", tr.String())
 }
@@ -135,4 +135,35 @@ func TestRuleTransition_IsRevokedByMatchesIsRuleRevoked(t *testing.T) {
 		})
 	}
 	assert.False(t, NewRuleTransition(&clustermetadatapb.RulePosition{Decision: transitionRule(5, "a")}).IsRevokedBy(nil))
+}
+
+func TestRuleTransition_Sources(t *testing.T) {
+	self := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "self"}
+	wal := &clustermetadatapb.RulePosition{Decision: transitionRule(5, "old")}
+	recorded := &clustermetadatapb.RulePosition{Decision: transitionRule(5, "old"), Proposal: transitionRule(6, "self")}
+	cs := &clustermetadatapb.ConsensusStatus{
+		Id:                 self,
+		CurrentPosition:    &clustermetadatapb.PoolerPosition{Position: wal},
+		ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{Position: recorded},
+	}
+
+	assert.Same(t, wal, WALTransition(cs).Position(), "the WAL rule is the pooler's own position")
+	assert.Same(t, recorded, RecordedTransition(cs).Position(), "the recorded rule is what it was told by RPC")
+	assert.Equal(t, 0, IntendedTransition(cs).Compare(RecordedTransition(cs)), "the intended rule is the higher of the two")
+	assert.Equal(t, ConsensusRoleObserver, WALTransition(cs).RoleOf(self), "its WAL doesn't name it")
+	assert.Equal(t, ConsensusRoleLeader, IntendedTransition(cs).RoleOf(self), "it believes it leads")
+
+	assert.True(t, RecordedTransition(&clustermetadatapb.ConsensusStatus{}).IsEmpty(), "nothing recorded")
+}
+
+func TestRuleTransition_RoleOf(t *testing.T) {
+	member := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "member"}
+	rule := transitionRule(5, "leader")
+	rule.CohortMembers = []*clustermetadatapb.ID{rule.GetLeaderId(), member}
+	tr := NewRuleTransition(&clustermetadatapb.RulePosition{Decision: rule})
+
+	assert.Equal(t, ConsensusRoleLeader, tr.RoleOf(rule.GetLeaderId()))
+	assert.Equal(t, ConsensusRoleFollower, tr.RoleOf(member))
+	assert.Equal(t, ConsensusRoleObserver, tr.RoleOf(&clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "other"}))
+	assert.Equal(t, ConsensusRoleObserver, tr.RoleOf(nil))
 }

@@ -111,7 +111,7 @@ func FindShardMembers(cache *PoolerCache, shardRef *clustermetadatapb.ShardRef) 
 	}
 
 	rule := commonconsensus.NewRuleTransition(commonconsensus.HighestIntendedRule(statuses))
-	leaderID := rule.IntendedLeaderID()
+	leaderID := rule.LeaderID()
 
 	var leader *Pooler
 	if leaderID != nil {

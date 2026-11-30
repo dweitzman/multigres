@@ -48,36 +48,15 @@ func (r ConsensusRole) String() string {
 	}
 }
 
-// SelfIntendedRole reports the pooler's role in the highest rule it knows,
-// including one only recorded by RPC and not yet in its WAL
-// (HighestIntendedRule over this single status): what it believes, not
-// evidence. Leader if that rule names self, follower if self is one of that
-// rule's cohort members, observer otherwise (including when cs, its ID, or any
-// known rule is absent).
+// SelfIntendedRole reports the pooler's role in its intended rule (see
+// IntendedTransition): what it believes, not evidence. Observer when cs, its ID
+// or any rule is absent.
 //
 // Callers that only need a leader/non-leader answer compare against
 // ConsensusRoleLeader; keep follower and observer distinct otherwise, since
 // treating a non-cohort observer as a follower is a bug.
-//
-// TODO: as more helpers like this appear, first pick which rule to read (the
-// decided rule, the rule in the WAL including an undecided proposal, or the
-// intended rule as here), then ask the same questions of any of them, rather
-// than writing a helper for each combination.
 func SelfIntendedRole(cs *clustermetadatapb.ConsensusStatus) ConsensusRole {
-	rule := PossiblyUndecidedRule(HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs}))
-	self := cs.GetId()
-	if self == nil {
-		return ConsensusRoleObserver
-	}
-	if RuleNamesLeader(rule, self) {
-		return ConsensusRoleLeader
-	}
-	for _, member := range rule.GetCohortMembers() {
-		if idsEqual(member, self) {
-			return ConsensusRoleFollower
-		}
-	}
-	return ConsensusRoleObserver
+	return IntendedTransition(cs).RoleOf(cs.GetId())
 }
 
 // IsActiveLeader reports whether cs names its own pooler as a leader fit to accept
@@ -91,15 +70,14 @@ func SelfIntendedRole(cs *clustermetadatapb.ConsensusStatus) ConsensusRole {
 //   - Highest leader written to the pooler's WAL
 //   - The pooler hasn't been recruited to revoke that rule
 func IsActiveLeader(cs *clustermetadatapb.ConsensusStatus) bool {
-	position := cs.GetCurrentPosition().GetPosition()
-	decision := position.GetDecision()
-	if !RuleNamesLeader(decision, cs.GetId()) {
+	wal := WALTransition(cs)
+	if !RuleNamesLeader(wal.Decision(), cs.GetId()) {
 		return false
 	}
-	if !IsRuleDecided(position) && !RuleNamesLeader(position.GetProposal(), cs.GetId()) {
+	if !wal.IsDecided() && !RuleNamesLeader(wal.Proposal(), cs.GetId()) {
 		return false
 	}
-	if IsRuleRevoked(position, cs.GetTermRevocation()) {
+	if wal.IsRevokedBy(cs.GetTermRevocation()) {
 		return false
 	}
 	// Not superseded: still the leader of the highest rule we know about.

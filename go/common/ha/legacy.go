@@ -29,8 +29,7 @@ func legacyRequestedDemotion(r PoolerReport) bool {
 	if ls.GetSignal() != clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION {
 		return false
 	}
-	position := r.Consensus.GetCurrentPosition().GetPosition()
-	term := commonconsensus.PossiblyUndecidedRule(position).GetRuleNumber().GetCoordinatorTerm()
+	term := commonconsensus.WALTransition(r.Consensus).PossiblyUndecidedRule().GetRuleNumber().GetCoordinatorTerm()
 	return ls.GetLeaderTerm() != 0 && ls.GetLeaderTerm() == term
 }
 

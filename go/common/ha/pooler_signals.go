@@ -112,10 +112,10 @@ func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
 //   - a rule revoked by a recruit the pooler accepted: recruiting a leader
 //     makes it a standby, and a coordinator is replacing it.
 func postgresDemoted(r PoolerReport) bool {
-	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
+	wal := commonconsensus.WALTransition(r.Consensus)
 	return postgresIsStandby(r.Availability) &&
-		commonconsensus.RuleNamesLeader(commonconsensus.PossiblyUndecidedRule(walPosition), r.Consensus.GetId()) &&
-		!commonconsensus.IsRuleRevoked(walPosition, r.Consensus.GetTermRevocation())
+		wal.RoleOf(r.Consensus.GetId()) == commonconsensus.ConsensusRoleLeader &&
+		!wal.IsRevokedBy(r.Consensus.GetTermRevocation())
 }
 
 // becomingLeader reports whether the pooler has a rule that starts its
@@ -125,12 +125,11 @@ func postgresDemoted(r PoolerReport) bool {
 // or if it was never written.
 func becomingLeader(r PoolerReport) (recorded, proposed bool) {
 	self := r.Consensus.GetId()
-	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
-	rpcPosition := commonconsensus.ReplicationPrimaryOrNil(r.Consensus).GetPosition()
-	recorded = startsLeadership(commonconsensus.PossiblyUndecidedRule(rpcPosition), commonconsensus.PossiblyUndecidedRule(walPosition), self) &&
-		commonconsensus.CompareRulePosition(rpcPosition, walPosition) > 0
-	proposed = !commonconsensus.IsRuleDecided(walPosition) &&
-		startsLeadership(walPosition.GetProposal(), walPosition.GetDecision(), self)
+	wal := commonconsensus.WALTransition(r.Consensus)
+	rpc := commonconsensus.RecordedTransition(r.Consensus)
+	recorded = startsLeadership(rpc.PossiblyUndecidedRule(), wal.PossiblyUndecidedRule(), self) &&
+		rpc.Compare(wal) > 0
+	proposed = !wal.IsDecided() && startsLeadership(wal.Proposal(), wal.Decision(), self)
 	return recorded, proposed
 }
 
