@@ -161,9 +161,10 @@ type MultipoolerManager struct {
 	// pgMonitor manages the PostgreSQL monitoring loop. See periodicRunner.
 	pgMonitor periodicRunner
 
-	// promotionInProgress is set while pg_promote() has been called but postgres has not yet
-	// transitioned to primary mode. Cleared when promotion completes (success or failure).
-	// Reported in the health status so multiorch can suppress spurious PrimaryIsDead detection.
+	// promotionInProgress makes the reported postgres status PROMOTING while
+	// pg_promote runs. Only older multiorch reads it; current multiorch reads
+	// promote_running, which covers all of Promote. Delete it with
+	// go/common/ha/legacy.go.
 	promotionInProgress atomic.Bool
 
 	// postgresRestartsDisabled suppresses auto-restart of a stopped PostgreSQL instance.
@@ -1682,19 +1683,9 @@ func (pm *MultipoolerManager) promoteStandbyToPrimary(ctx context.Context, state
 	pm.logger.InfoContext(ctx, "calling pg_promote() to promote standby to primary")
 	pm.promotionInProgress.Store(true)
 
-	// Broadcast immediately so subscribers (multiorch) see PROMOTING server
-	// status before the periodic health stream interval fires. Without this,
-	// the flag may be set and cleared within a single interval, making it
-	// invisible to subscribers. We reset the promotionInProgress flag and
-	// broadcast again after promotion completes to ensure the full window is
-	// visible.
+	// Broadcast on both edges so older multiorch sees PROMOTING even if
+	// pg_promote finishes within one health-stream interval.
 	pm.broadcastHealth()
-
-	// TODO: this defer fires before configureReplicationAfterPromotion and
-	// rules.UpdateRule in the caller, so multiorch sees PRIMARY status while sync
-	// replication is not yet configured and rule history has not been written. If
-	// we want the PROMOTING window to cover the full promotion path (including the
-	// sync standby ack gate), the defer should move to the caller instead.
 	defer func() {
 		pm.promotionInProgress.Store(false)
 		pm.broadcastHealth()
@@ -1706,9 +1697,6 @@ func (pm *MultipoolerManager) promoteStandbyToPrimary(ctx context.Context, state
 	}
 
 	// Wait for promotion to complete: pg_is_in_recovery()=false AND postgres_ready=true.
-	// Keeping promotionInProgress set until postgres_ready ensures multiorch suppresses
-	// PrimaryIsDead for the full window — including the gap between pg_is_in_recovery()=false
-	// and postgres actually accepting connections.
 	pm.logger.InfoContext(ctx, "waiting for promotion to complete")
 	if err := pm.waitForPromotionComplete(ctx); err != nil {
 		return err
@@ -1845,9 +1833,7 @@ func (pm *MultipoolerManager) dropUnloggedTablesAfterPromotion(ctx context.Conte
 }
 
 // waitForPromotionComplete polls until postgres has left recovery mode AND is
-// accepting connections. Keeping promotionInProgress set for the full window
-// ensures LeaderNeedsReplacementAnalyzer suppresses re-elections until the new
-// primary is actually serving. The caller's context controls the timeout.
+// accepting connections. The caller's context controls the timeout.
 func (pm *MultipoolerManager) waitForPromotionComplete(ctx context.Context) error {
 	if err := pm.waitUntilOutOfRecovery(ctx); err != nil {
 		return err

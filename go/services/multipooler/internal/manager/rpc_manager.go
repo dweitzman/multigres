@@ -306,18 +306,28 @@ func (pm *MultipoolerManager) StandbyReplicationStatus(ctx context.Context) (*mu
 	return status, nil
 }
 
+// haReport reads what multiorch's HA decisions use, each read after the last:
+// the rule recorded by RPC together with whether Promote is running, then the
+// rule in the WAL, then postgres status. So a rule in the WAL naming this
+// pooler beside a standby postgres means postgres was demoted after it
+// promoted, and a recorded rule missing from the WAL with no Promote running
+// was abandoned: a successful Promote writes its rule before it ends.
+func (pm *MultipoolerManager) haReport(ctx context.Context) (*clustermetadatapb.ConsensusStatus, *clustermetadatapb.AvailabilityStatus) {
+	consensusStatus, promoteRunning := pm.consensusMgr.StatusForReport(ctx)
+	postgresStatus := pm.getServerStatus(ctx)
+	return consensusStatus, pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{
+		PostgresStatus: postgresStatus,
+		PromoteRunning: new(promoteRunning),
+	})
+}
+
 // Status gets unified status that works for both PRIMARY and REPLICA poolers.
 // This RPC works even when the database connection is unavailable - fields that require
 // database access will be nil/empty in that case. This allows callers to always get
 // initialization status without needing a separate RPC.
 func (pm *MultipoolerManager) Status(ctx context.Context) (*multipoolermanagerdatapb.StatusResponse, error) {
-	// Read order: the rule recorded by RPC with promote_running, then the rule in
-	// the WAL (see StatusForReport), then postgres status. A rule naming this
-	// pooler is only written to the WAL once its postgres is out of recovery, so a
-	// report pairing that rule with a standby postgres means a real demotion, not
-	// a promotion that finished between the reads.
-	consensusStatus, promoteRunning := pm.consensusMgr.StatusForReport(ctx)
-	postgresStatus := pm.getServerStatus(ctx)
+	consensusStatus, availabilityStatus := pm.haReport(ctx)
+	postgresStatus := availabilityStatus.GetFacts().GetPostgresStatus()
 	poolerStatus := &multipoolermanagerdatapb.Status{
 		PoolerType:       poolerTypeFromRoutingRole(pm.stateManager.RoutingRole()),
 		IsInitialized:    pm.isInitialized(ctx),
@@ -351,12 +361,9 @@ func (pm *MultipoolerManager) Status(ctx context.Context) (*multipoolermanagerda
 	}
 
 	resp := &multipoolermanagerdatapb.StatusResponse{
-		Status:          poolerStatus,
-		ConsensusStatus: consensusStatus,
-		AvailabilityStatus: pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{
-			PostgresStatus: postgresStatus,
-			PromoteRunning: new(promoteRunning),
-		}),
+		Status:             poolerStatus,
+		ConsensusStatus:    consensusStatus,
+		AvailabilityStatus: availabilityStatus,
 	}
 
 	// Try to get detailed status based on PostgreSQL role

@@ -346,12 +346,10 @@ func (cm *ConsensusManager) setPromoteRunning(running bool) {
 	cm.promoteRunning = running
 }
 
-// StatusForReport returns what InconsistentConsensusStatus would, or the cached
-// status if postgres is unreachable, and whether a Promote is running.
-//
-// It reads the rule recorded by RPC and promoteRunning together, then the rule
-// in the WAL. A successful Promote writes its rule to the WAL before it ends, so
-// a recorded rule the WAL lacks, with no Promote running, was abandoned.
+// StatusForReport returns the consensus status for a Status report (the cached
+// one if postgres is unreachable) and whether a Promote is running. It reads
+// the rule recorded by RPC together with promoteRunning, then the WAL; see the
+// manager's haReport for why that order matters.
 func (cm *ConsensusManager) StatusForReport(ctx context.Context) (status *clustermetadatapb.ConsensusStatus, promoteRunning bool) {
 	cm.mu.Lock()
 	rp := proto.Clone(cm.replicationPrimary).(*clustermetadatapb.ReplicationPrimary)

@@ -172,24 +172,6 @@ func applyStatusFields(h *multiorchdatapb.PoolerHealthState, status *multipooler
 	// left at its previous value so callers can reason about "last known good" time.
 }
 
-// fillLegacyFacts copies postgres status from Status into AvailabilityStatus
-// facts for older poolers that only report it in Status, so HA decisions read
-// one place. Remove once every supported pooler reports the fact.
-func fillLegacyFacts(h *multiorchdatapb.PoolerHealthState) {
-	st := h.GetStatus().GetPostgresStatus()
-	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN ||
-		h.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {
-		return
-	}
-	if h.AvailabilityStatus == nil {
-		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
-	}
-	if h.AvailabilityStatus.Facts == nil {
-		h.AvailabilityStatus.Facts = &clustermetadatapb.AvailabilityFacts{}
-	}
-	h.AvailabilityStatus.Facts.PostgresStatus = st
-}
-
 // HealthWithin returns the pooler's current snapshot if it was recorded within
 // maxAge of now (see snapshot.HealthWithin).
 func (p *Pooler) HealthWithin(now time.Time, maxAge time.Duration) (*multiorchdatapb.PoolerHealthState, bool) {
