@@ -67,18 +67,16 @@ func TestCachedConsensusStatus_StaticLeader(t *testing.T) {
 	assert.True(t, commonconsensus.IsActiveLeader(static.CachedConsensusStatus()))
 }
 
-func TestInconsistentConsensusStatus_StaticLeader(t *testing.T) {
+func TestStatusForReport_StaticLeader(t *testing.T) {
 	id := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "self"}
 	ctx := t.Context()
 
 	cm := newTestConsensusManager(t, id, false)
-	status, err := cm.InconsistentConsensusStatus(ctx)
-	require.NoError(t, err)
+	status, _ := cm.StatusForReport(ctx)
 	assert.False(t, commonconsensus.IsActiveLeader(status), "without a static leader, the bootstrap rule names no leader")
 
 	static := newTestConsensusManager(t, id, true)
-	status, err = static.InconsistentConsensusStatus(ctx)
-	require.NoError(t, err)
+	status, _ = static.StatusForReport(ctx)
 	assert.True(t, commonconsensus.IsActiveLeader(status))
 	assert.Equal(t, int64(1), status.GetCurrentPosition().GetPosition().GetDecision().GetRuleNumber().GetCoordinatorTerm())
 	assert.Equal(t, bootstrapLsn, status.GetCurrentPosition().GetLsn(), "the LSN still comes from the fresh read")

@@ -1734,7 +1734,7 @@ func TestResignLeadership_PrefersNotToLeadBeforeRestart(t *testing.T) {
 
 			assert.Equal(t, tt.wantRestart, pgctld.restartCalled, "whether postgres was restarted as a standby")
 			assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "LeadershipStatus is no longer published")
-			assert.Equal(t, tt.wantStandby, pm.stateManager.PostgresMode() == pgmode.InRecovery, "postgres recorded as a standby")
+			assert.Equal(t, tt.wantStandby, pm.stateManager.postgresMode() == pgmode.InRecovery, "postgres recorded as a standby")
 
 			wantPreference := clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED
 			if tt.leader == self {

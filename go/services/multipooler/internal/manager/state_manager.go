@@ -150,9 +150,9 @@ func (ssm *StateManager) RoutingRole() clustermetadatapb.RoutingRole {
 	return ssm.deriveRoutingState(ssm.pgMode, ssm.consensusStatus()).Role.ToProto()
 }
 
-// PostgresMode returns the physical postgres mode last reported to the state
+// postgresMode returns the physical postgres mode last reported to the state
 // manager.
-func (ssm *StateManager) PostgresMode() pgmode.Mode {
+func (ssm *StateManager) postgresMode() pgmode.Mode {
 	ssm.mu.Lock()
 	defer ssm.mu.Unlock()
 	return ssm.pgMode

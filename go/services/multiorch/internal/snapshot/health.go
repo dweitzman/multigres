@@ -82,7 +82,7 @@ func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intended
 	if !ok || age > freshness {
 		return false
 	}
-	if leader.GetStatus().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY {
+	if leader.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY {
 		return false
 	}
 	return intendedRule.IsDecided()

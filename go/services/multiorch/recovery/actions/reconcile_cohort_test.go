@@ -71,8 +71,9 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 				Hostname: "primary.example.com",
 				PortMap:  map[string]int32{"postgres": 5432},
 			},
-			LastSeen: timestamppb.Now(),
-			Status:   &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
+			LastSeen:           timestamppb.Now(),
+			Status:             &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
+			AvailabilityStatus: primaryFacts(),
 			ConsensusStatus: &clustermetadatapb.ConsensusStatus{
 				Id:              primaryID,
 				TermRevocation:  &clustermetadatapb.TermRevocation{RevokedBelowTerm: 3},
@@ -284,9 +285,10 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 				Hostname: "primary.example.com",
 				PortMap:  map[string]int32{"postgres": 5432},
 			},
-			LastSeen:        timestamppb.New(time.Now().Add(-time.Hour)),
-			Status:          &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
-			ConsensusStatus: &clustermetadatapb.ConsensusStatus{Id: primaryID, TermRevocation: &clustermetadatapb.TermRevocation{RevokedBelowTerm: 3}, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: rule}},
+			LastSeen:           timestamppb.New(time.Now().Add(-time.Hour)),
+			Status:             &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
+			AvailabilityStatus: primaryFacts(),
+			ConsensusStatus:    &clustermetadatapb.ConsensusStatus{Id: primaryID, TermRevocation: &clustermetadatapb.TermRevocation{RevokedBelowTerm: 3}, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: rule}},
 		}, nil))
 		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
@@ -401,4 +403,11 @@ func selfLeaderConsensus(id *clustermetadatapb.ID) *clustermetadatapb.ConsensusS
 			}},
 		},
 	}
+}
+
+// primaryFacts is what a pooler whose postgres is a primary reports.
+func primaryFacts() *clustermetadatapb.AvailabilityStatus {
+	return &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+		PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
+	}}
 }

@@ -42,7 +42,9 @@ func TestLeaderWritesProgressing(t *testing.T) {
 		return &multiorchdatapb.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{},
 			LastSeen:    timestamppb.New(lastSeen),
-			Status:      &multipoolermanagerdatapb.Status{PostgresStatus: status},
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{
+				Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: status},
+			},
 		}
 	}
 
@@ -62,8 +64,9 @@ func TestLeaderWritesProgressing(t *testing.T) {
 
 	t.Run("never observed is not progressing", func(t *testing.T) {
 		l := &multiorchdatapb.PoolerHealthState{
-			Multipooler: &clustermetadatapb.Multipooler{},
-			Status:      &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
+			Multipooler:        &clustermetadatapb.Multipooler{},
+			Status:             &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
+			AvailabilityStatus: primaryFacts(),
 		}
 		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
@@ -77,4 +80,11 @@ func TestLeaderWritesProgressing(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
 		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(undecided), now, freshness))
 	})
+}
+
+// primaryFacts is what a pooler whose postgres is a primary reports.
+func primaryFacts() *clustermetadatapb.AvailabilityStatus {
+	return &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+		PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
+	}}
 }

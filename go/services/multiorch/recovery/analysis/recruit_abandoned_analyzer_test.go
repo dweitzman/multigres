@@ -55,6 +55,9 @@ func TestRecruitAbandonedAnalyzer_Analyze(t *testing.T) {
 				PostgresReady:  true,
 				PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
 			},
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+				PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
+			}},
 			ConsensusStatus: &clustermetadatapb.ConsensusStatus{Id: primaryID, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: ruleLedBy(1, 0)}},
 		}
 	}

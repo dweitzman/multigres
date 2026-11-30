@@ -240,7 +240,7 @@ func (cm *ConsensusManager) ConsensusStatus(ctx context.Context) (*clustermetada
 // naming this pooler leader, regardless of the rule store: there is no
 // coordinator to write a rule, and every caller of this method (routing-role
 // derivation, the postgres monitor, the consensus RPCs) must agree that this
-// pooler is the leader. InconsistentConsensusStatus does the same.
+// pooler is the leader. StatusForReport does the same.
 func (cm *ConsensusManager) CachedConsensusStatus() *clustermetadatapb.ConsensusStatus {
 	if cm.staticLeader {
 		return staticLeaderStatus(cm.id)
@@ -348,7 +348,12 @@ func (cm *ConsensusManager) setPromoteRunning(running bool) {
 // StatusForReport returns the consensus status for a Status report (the cached
 // one if postgres is unreachable) and whether a Promote is running. It reads
 // the rule recorded by RPC together with promoteRunning, then the WAL; see the
-// manager's haReport for why that order matters.
+// manager's haReport for why that order matters. It doesn't hold the action
+// lock, so it may see a Recruit half-applied.
+//
+// A static leader reports the same fixed rule as CachedConsensusStatus, with
+// the LSN from the fresh read: no coordinator writes it a rule, so its store
+// holds only the bootstrap rule, which names no leader.
 func (cm *ConsensusManager) StatusForReport(ctx context.Context) (status *clustermetadatapb.ConsensusStatus, promoteRunning bool) {
 	cm.mu.Lock()
 	rp := proto.Clone(cm.replicationPrimary).(*clustermetadatapb.ReplicationPrimary)
@@ -369,26 +374,6 @@ func (cm *ConsensusManager) StatusForReport(ctx context.Context) (status *cluste
 		}
 	}
 	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos, rp), promoteRunning
-}
-
-// InconsistentConsensusStatus builds a ConsensusStatus from a fresh postgres
-// position read without holding the action lock; it may observe partially-updated
-// state during a concurrent Recruit, so it is suitable for observability only.
-// Returns an error if postgres is unreachable.
-//
-// For a static leader it returns the same fixed rule as CachedConsensusStatus,
-// with the LSN from the fresh read: the rule store still holds only the
-// bootstrap rule (term 0, no leader), since no coordinator writes one, and
-// reporting that would show no leader while this pooler serves writes.
-func (cm *ConsensusManager) InconsistentConsensusStatus(ctx context.Context) (*clustermetadatapb.ConsensusStatus, error) {
-	pos, err := cm.rules.ObservePosition(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if cm.staticLeader {
-		return staticLeaderStatusAt(cm.id, pos), nil
-	}
-	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos, cm.GetReplicationPrimary()), nil
 }
 
 // staticLeaderStatusAt is staticLeaderStatus with the LSN from pos.
