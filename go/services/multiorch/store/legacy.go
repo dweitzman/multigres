@@ -16,7 +16,7 @@ package store
 
 import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // This file adapts reports from older poolers. Delete it once no supported
@@ -25,7 +25,7 @@ import (
 // fillLegacyFacts copies postgres status from Status into AvailabilityStatus
 // facts for older poolers that only report it in Status, so HA decisions read
 // one place. Remove once every supported pooler reports the fact.
-func fillLegacyFacts(h *multiorchdatapb.PoolerHealthState) {
+func fillLegacyFacts(h *snapshot.PoolerHealthState) {
 	st := h.GetStatus().GetPostgresStatus()
 	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN ||
 		h.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {

@@ -26,7 +26,6 @@ import (
 	commontypes "github.com/multigres/multigres/go/common/types"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	"github.com/multigres/multigres/go/services/multiorch/config"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
@@ -36,7 +35,7 @@ import (
 // shardInitCoordinator is the subset of consensus.Coordinator used by ShardInitAction.
 type shardInitCoordinator interface {
 	GetBootstrapPolicy(ctx context.Context, database string) (*clustermetadatapb.DurabilityPolicy, error)
-	AppointInitialLeader(ctx context.Context, shardRef *clustermetadatapb.ShardRef, cohort []*multiorchdatapb.PoolerHealthState) error
+	AppointInitialLeader(ctx context.Context, shardRef *clustermetadatapb.ShardRef, cohort []*snapshot.PoolerHealthState) error
 	GetCoordinatorID() *clustermetadatapb.ID
 }
 
@@ -220,13 +219,13 @@ func (a *ShardInitAction) getInitializedPoolers(shardRef *clustermetadatapb.Shar
 
 // buildCohortFromIDs resolves committed cohort IDs to PoolerHealthState entries
 // from the local pooler store. Returns only the poolers we can find locally.
-func (a *ShardInitAction) buildCohortFromIDs(poolers []*store.Pooler, committedIDs []*clustermetadatapb.ID) []*multiorchdatapb.PoolerHealthState {
+func (a *ShardInitAction) buildCohortFromIDs(poolers []*store.Pooler, committedIDs []*clustermetadatapb.ID) []*snapshot.PoolerHealthState {
 	idSet := make(map[string]struct{}, len(committedIDs))
 	for _, id := range committedIDs {
 		idSet[topoclient.ClusterIDString(id)] = struct{}{}
 	}
 
-	var result []*multiorchdatapb.PoolerHealthState
+	var result []*snapshot.PoolerHealthState
 	for _, p := range poolers {
 		if _, ok := idSet[topoclient.ClusterIDString(p.Health().Multipooler.Id)]; ok {
 			result = append(result, p.Health())

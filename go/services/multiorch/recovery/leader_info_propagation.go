@@ -26,8 +26,8 @@ import (
 	commontypes "github.com/multigres/multigres/go/common/types"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	consensusdatapb "github.com/multigres/multigres/go/pb/consensusdata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/store"
 )
 
@@ -197,7 +197,7 @@ func (re *Engine) propagateLeaderInfoToPooler(
 	// Optimistically cache the just-applied primary so the next reconcile
 	// tick doesn't redundantly re-send it before the pooler's own streamed
 	// health update reports it back to us.
-	pooler.Mutate(func(h *multiorchdatapb.PoolerHealthState) {
+	pooler.Mutate(func(h *snapshot.PoolerHealthState) {
 		if h.ConsensusStatus == nil {
 			h.ConsensusStatus = &clustermetadatapb.ConsensusStatus{}
 		}

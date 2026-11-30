@@ -22,8 +22,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 func TestHealthStream_applySnapshot(t *testing.T) {
@@ -33,7 +33,7 @@ func TestHealthStream_applySnapshot(t *testing.T) {
 	newStream := func(t *testing.T) (*HealthStream, *Pooler) {
 		t.Helper()
 		cache := NewTestCache(t)
-		pooler := NewPooler(&multiorchdatapb.PoolerHealthState{
+		pooler := NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{Id: poolerID, ShardRef: shardRef},
 		}, nil)
 		id := SeedCache(t, cache, pooler)
@@ -77,7 +77,7 @@ func TestApplyStatusFields_FillsLegacyPostgresStatusFact(t *testing.T) {
 	primary := clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
 
 	t.Run("older pooler without the fact", func(t *testing.T) {
-		h := &multiorchdatapb.PoolerHealthState{}
+		h := &snapshot.PoolerHealthState{}
 		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
 			Status:             &multipoolermanagerdatapb.Status{PostgresStatus: standby},
 			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{},
@@ -86,7 +86,7 @@ func TestApplyStatusFields_FillsLegacyPostgresStatusFact(t *testing.T) {
 	})
 
 	t.Run("older pooler without AvailabilityStatus", func(t *testing.T) {
-		h := &multiorchdatapb.PoolerHealthState{}
+		h := &snapshot.PoolerHealthState{}
 		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
 			Status: &multipoolermanagerdatapb.Status{PostgresStatus: standby},
 		}, nil)
@@ -94,7 +94,7 @@ func TestApplyStatusFields_FillsLegacyPostgresStatusFact(t *testing.T) {
 	})
 
 	t.Run("a reported fact is kept", func(t *testing.T) {
-		h := &multiorchdatapb.PoolerHealthState{}
+		h := &snapshot.PoolerHealthState{}
 		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
 			Status: &multipoolermanagerdatapb.Status{PostgresStatus: standby},
 			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{
@@ -105,7 +105,7 @@ func TestApplyStatusFields_FillsLegacyPostgresStatusFact(t *testing.T) {
 	})
 
 	t.Run("unknown status leaves AvailabilityStatus absent", func(t *testing.T) {
-		h := &multiorchdatapb.PoolerHealthState{}
+		h := &snapshot.PoolerHealthState{}
 		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
 			Status: &multipoolermanagerdatapb.Status{},
 		}, nil)

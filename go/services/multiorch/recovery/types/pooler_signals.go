@@ -16,12 +16,12 @@ package types
 
 import (
 	"github.com/multigres/multigres/go/common/ha"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // HAReport is the part of a pooler's health state that HA decisions read; pass
 // it to the go/common/ha interpretation functions.
-func HAReport(p *multiorchdatapb.PoolerHealthState) ha.PoolerReport {
+func HAReport(p *snapshot.PoolerHealthState) ha.PoolerReport {
 	return ha.PoolerReport{
 		Consensus:    p.GetConsensusStatus(),
 		Availability: p.GetAvailabilityStatus(),

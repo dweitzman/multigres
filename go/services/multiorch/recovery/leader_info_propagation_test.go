@@ -27,7 +27,7 @@ import (
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	"github.com/multigres/multigres/go/common/rpcclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/store"
 )
 
@@ -154,7 +154,7 @@ func TestShouldPropagateLeaderInfo(t *testing.T) {
 // needlessly re-send the same SetPrimary before the pooler's own streamed
 // health update reports it back (see shouldPropagateLeaderInfo).
 func TestReconcileFollowerSlots(t *testing.T) {
-	leader := store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	leader := store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:   &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "p0"},
 			Type: clustermetadatapb.PoolerType_PRIMARY,
@@ -186,7 +186,7 @@ func TestPropagateLeaderInfoToPooler_CachesSuccessfulSetPrimary(t *testing.T) {
 	re := &Engine{rpcClient: fake, logger: slog.Default()}
 
 	poolerID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "p1"}
-	pooler := store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	pooler := store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: poolerID},
 		LastSeen:    timestamppb.Now(),
 	}, nil)
@@ -217,7 +217,7 @@ func TestPropagateLeaderInfoToPooler_NeverRegressesCachedPrimary(t *testing.T) {
 		Position: &clustermetadatapb.RulePosition{Decision: leaderInfoTestRule(10)},
 		Primary:  leaderInfoTestAddress("newer-leader"),
 	}
-	pooler := store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	pooler := store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler:     &clustermetadatapb.Multipooler{Id: poolerID},
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{ReplicationPrimary: newerPrimary},
 		LastSeen:        timestamppb.Now(),

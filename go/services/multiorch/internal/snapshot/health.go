@@ -19,7 +19,6 @@ import (
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 )
 
 // observationAge reports how long ago — on the orchestrator's clock — h's
@@ -30,7 +29,7 @@ import (
 // It deliberately uses LastSeen (the orchestrator-clock receipt time) rather
 // than the pooler-clock pooler_captured_at, so the subtraction against now
 // stays same-clock and is unaffected by skew between the hosts.
-func observationAge(h *multiorchdatapb.PoolerHealthState, now time.Time) (time.Duration, bool) {
+func observationAge(h *PoolerHealthState, now time.Time) (time.Duration, bool) {
 	ls := h.GetLastSeen()
 	if ls == nil {
 		return 0, false
@@ -49,7 +48,7 @@ const DefaultObservationFreshness = 15 * time.Second
 // directly wherever a decision depends on how current the data is — it makes
 // the staleness tolerance an explicit, mandatory choice at the call site
 // instead of a separately-remembered observationAge check that's easy to omit.
-func HealthWithin(h *multiorchdatapb.PoolerHealthState, now time.Time, maxAge time.Duration) (*multiorchdatapb.PoolerHealthState, bool) {
+func HealthWithin(h *PoolerHealthState, now time.Time, maxAge time.Duration) (*PoolerHealthState, bool) {
 	age, ok := observationAge(h, now)
 	if !ok || age > maxAge {
 		return nil, false
@@ -74,7 +73,7 @@ const DefaultLeaderWriteFreshness = 15 * time.Second
 // write", not direct proof of it — the strongest signal would be a recent
 // successful heartbeat write, which isn't surfaced through health today.
 // Tighten this once that signal exists.
-func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intendedRule commonconsensus.RuleTransition, now time.Time, freshness time.Duration) bool {
+func LeaderWritesProgressing(leader *PoolerHealthState, intendedRule commonconsensus.RuleTransition, now time.Time, freshness time.Duration) bool {
 	if leader == nil {
 		return false
 	}

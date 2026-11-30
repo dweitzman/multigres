@@ -27,7 +27,7 @@ import (
 	"github.com/multigres/multigres/go/common/topoclient/memorytopo"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	consensusdatapb "github.com/multigres/multigres/go/pb/consensusdata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // TestAppointLeader_AppointsOnlyOutgoingCohortMembers covers a failover whose
@@ -56,7 +56,7 @@ func TestAppointLeader_AppointsOnlyOutgoingCohortMembers(t *testing.T) {
 			Component: clustermetadatapb.ID_MULTIORCH, Cell: "zone1", Name: "test-coordinator",
 		}, ts, fakeClient, logger)
 
-		var shard []*multiorchdatapb.PoolerHealthState
+		var shard []*snapshot.PoolerHealthState
 		for _, name := range []string{"b", "c", "replacement"} {
 			id := ids[name]
 			mp := createMockNode(fakeClient, name, 5, lsns[name], true, outgoingRule)

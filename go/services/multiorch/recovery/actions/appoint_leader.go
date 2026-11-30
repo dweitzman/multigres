@@ -28,7 +28,7 @@ import (
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 	"github.com/multigres/multigres/go/services/multiorch/store"
 
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // Compile-time assertion that AppointLeaderAction implements types.RecoveryAction.
@@ -86,7 +86,7 @@ func (a *AppointLeaderAction) Execute(ctx context.Context, rechecked types.Reche
 	// Use the coordinator's AppointLeader to handle the election.
 	// Use the problem code as the reason for the election.
 	reason := string(problem.Code)
-	cohort := make([]*multiorchdatapb.PoolerHealthState, len(shard.Poolers))
+	cohort := make([]*snapshot.PoolerHealthState, len(shard.Poolers))
 	for i, p := range shard.Poolers {
 		cohort[i] = p.Health()
 	}

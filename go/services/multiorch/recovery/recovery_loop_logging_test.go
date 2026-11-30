@@ -30,9 +30,9 @@ import (
 	"github.com/multigres/multigres/go/common/topoclient"
 	"github.com/multigres/multigres/go/common/topoclient/memorytopo"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 	"github.com/multigres/multigres/go/services/multiorch/config"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/actions"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/analysis"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
@@ -183,7 +183,7 @@ func newPersistentProblemEngine(t *testing.T, problems []persistentProblem) (eng
 		analyzers = append(analyzers, &customAnalyzer{
 			name:           "Persistent" + string(spec.code),
 			recoveryAction: spec.action,
-			analyzeFn: func(*multiorchdatapb.PoolerHealthState) *types.Problem {
+			analyzeFn: func(*snapshot.PoolerHealthState) *types.Problem {
 				if !detected.Load() {
 					return nil
 				}
@@ -204,7 +204,7 @@ func newPersistentProblemEngine(t *testing.T, problems []persistentProblem) (eng
 	analysis.SetTestAnalyzers(analyzers)
 	t.Cleanup(analysis.ResetAnalyzers)
 
-	store.SeedCache(t, engine.poolerCache, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, engine.poolerCache, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       poolerID,
 			ShardRef: shardKey,

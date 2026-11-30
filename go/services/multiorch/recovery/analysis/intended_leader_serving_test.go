@@ -21,8 +21,8 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/store"
 )
 
@@ -31,7 +31,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 	ps := store.NewTestCache(t)
 
 	// Primary with PostgresReady: false (postgres is down)
-	store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -52,7 +52,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 		},
 	}, nil))
 
-	store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -91,7 +91,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 // (only SetPrimary clears it). PrimaryReachable must be false so PrimaryIsDead
 // triggers and a new primary can be elected.
 func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
-	replica := &multiorchdatapb.PoolerHealthState{
+	replica := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -123,7 +123,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 			Cell:      "cell1",
 			Name:      "primary",
 		}
-		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id: formerPrimaryID,
 				ShardRef: &clustermetadatapb.ShardRef{
@@ -168,7 +168,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 			Cell:      "cell1",
 			Name:      "former-primary",
 		}
-		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id: formerPrimaryID,
 				ShardRef: &clustermetadatapb.ShardRef{
@@ -226,7 +226,7 @@ func TestIntendedLeaderServing_LeaderAbsentFromStore(t *testing.T) {
 	ps := store.NewTestCache(t)
 	// Only the follower is in the store. Its replication primary rule names the
 	// leader at term 5, so consensus identifies a leader the store has no health for.
-	store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       followerID,
 			ShardRef: shardRef,
@@ -286,7 +286,7 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 	}
 
 	// New (correct) primary: higher PrimaryTerm, postgres running.
-	store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: shardConfig(newPrimaryID),
 		LastSeen:    timestamppb.Now(),
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{
@@ -306,7 +306,7 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 	}, nil))
 
 	// Stale primary: lower primary term, postgres NOT running (just came back after being killed).
-	store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: shardConfig(stalePrimaryID),
 		LastSeen:    timestamppb.Now(),
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{
@@ -326,7 +326,7 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 	}, nil))
 
 	// Replica.
-	store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{Database: "testdb", TableGroup: "default", Shard: "0"},

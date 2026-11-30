@@ -24,7 +24,6 @@ import (
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
@@ -47,8 +46,8 @@ func (c *testCapture) shard(key *clustermetadatapb.ShardRef) (*snapshot.Shard, e
 	return SnapshotShard(c.cache, key, SnapshotOptions{Now: c.now})
 }
 
-func flattenPoolers(shards []*snapshot.Shard) []*multiorchdatapb.PoolerHealthState {
-	var poolers []*multiorchdatapb.PoolerHealthState
+func flattenPoolers(shards []*snapshot.Shard) []*snapshot.PoolerHealthState {
+	var poolers []*snapshot.PoolerHealthState
 	for _, sa := range shards {
 		poolers = append(poolers, sa.Poolers...)
 	}
@@ -90,7 +89,7 @@ func TestSnapshotShards_SinglePrimary(t *testing.T) {
 		Name:      "primary-1",
 	}
 
-	primary := &multiorchdatapb.PoolerHealthState{
+	primary := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: primaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -127,7 +126,7 @@ func TestSnapshotShards_SinglePrimary(t *testing.T) {
 func TestSnapshotShard_IsFrozenAtCapture(t *testing.T) {
 	ps := NewTestCache(t)
 	shardRef := &clustermetadatapb.ShardRef{Database: "testdb", TableGroup: "testtg", Shard: "0"}
-	rider := NewPooler(&multiorchdatapb.PoolerHealthState{
+	rider := NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "pooler-1"},
 			ShardRef: shardRef,
@@ -140,7 +139,7 @@ func TestSnapshotShard_IsFrozenAtCapture(t *testing.T) {
 	require.NoError(t, err)
 
 	// A later health update must not show through a snapshot already taken.
-	rider.Mutate(func(h *multiorchdatapb.PoolerHealthState) { h.Status.PostgresReady = false })
+	rider.Mutate(func(h *snapshot.PoolerHealthState) { h.Status.PostgresReady = false })
 
 	require.Len(t, sa.Poolers, 1)
 	assert.True(t, sa.Poolers[0].GetStatus().GetPostgresReady())
@@ -168,7 +167,7 @@ func TestSnapshotShards_PrimaryWithReplicas(t *testing.T) {
 	}
 
 	// Add primary
-	primary := &multiorchdatapb.PoolerHealthState{
+	primary := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: primaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -193,7 +192,7 @@ func TestSnapshotShards_PrimaryWithReplicas(t *testing.T) {
 	SeedCache(t, ps, NewPooler(primary, nil))
 
 	// Add replica 1 (replicating)
-	replica1 := &multiorchdatapb.PoolerHealthState{
+	replica1 := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replica1ID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -215,7 +214,7 @@ func TestSnapshotShards_PrimaryWithReplicas(t *testing.T) {
 	SeedCache(t, ps, NewPooler(replica1, nil))
 
 	// Add replica 2 (lagging)
-	replica2 := &multiorchdatapb.PoolerHealthState{
+	replica2 := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replica2ID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -242,7 +241,7 @@ func TestSnapshotShards_PrimaryWithReplicas(t *testing.T) {
 	require.Len(t, analyses, 3, "should generate three analyses")
 
 	// Find the primary analysis
-	var primaryAnalysis *multiorchdatapb.PoolerHealthState
+	var primaryAnalysis *snapshot.PoolerHealthState
 	for _, a := range analyses {
 		if commonconsensus.SelfIntendedRole(a.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
 			primaryAnalysis = a
@@ -270,7 +269,7 @@ func TestSnapshotShards_Replica(t *testing.T) {
 	}
 
 	// Add primary
-	primary := &multiorchdatapb.PoolerHealthState{
+	primary := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: primaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -290,7 +289,7 @@ func TestSnapshotShards_Replica(t *testing.T) {
 	SeedCache(t, ps, NewPooler(primary, nil))
 
 	// Add replica
-	replica := &multiorchdatapb.PoolerHealthState{
+	replica := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -336,7 +335,7 @@ func TestSnapshotShards_MultipleTableGroups(t *testing.T) {
 	ps := NewTestCache(t)
 
 	// Add poolers from two different table groups
-	tg1Primary := &multiorchdatapb.PoolerHealthState{
+	tg1Primary := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -357,7 +356,7 @@ func TestSnapshotShards_MultipleTableGroups(t *testing.T) {
 	}
 	SeedCache(t, ps, NewPooler(tg1Primary, nil))
 
-	tg2Primary := &multiorchdatapb.PoolerHealthState{
+	tg2Primary := &snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -401,7 +400,7 @@ func TestSnapshotShards_SkipsNilEntries(t *testing.T) {
 	SeedCache(t, ps, nil)
 
 	// Add a valid pooler
-	SeedCache(t, ps, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, ps, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -431,7 +430,7 @@ func TestSnapshotShards_SkipsNilEntries(t *testing.T) {
 func TestSnapshotShard_NoLeaderInShard(t *testing.T) {
 	ps := NewTestCache(t)
 
-	SeedCache(t, ps, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, ps, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -479,14 +478,14 @@ func TestSnapshotShard_StaleLeaderSupersededViaFollowerRule(t *testing.T) {
 	// Stale leader: still self-claims leadership at the old term (term 5) and is
 	// reachable and ready. Under the old self-claim-only logic this would be
 	// picked as the leader.
-	SeedCache(t, ps, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, ps, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler:     &clustermetadatapb.Multipooler{Id: staleLeaderID, ShardRef: shardRef, Type: clustermetadatapb.PoolerType_PRIMARY},
 		ConsensusStatus: primaryConsensusStatus(staleLeaderID, 5),
 		Status:          &multipoolermanagerdatapb.Status{PoolerType: clustermetadatapb.PoolerType_PRIMARY, PostgresReady: true, PostgresRunning: true},
 	}, nil))
 	// Follower: already replicating from the new leader at the higher term (6).
 	// The new leader itself has not reported health yet (absent from the store).
-	SeedCache(t, ps, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, ps, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: followerID, ShardRef: shardRef, Type: clustermetadatapb.PoolerType_REPLICA},
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{
 			Id: followerID,
@@ -609,7 +608,7 @@ func setupMultiplePrimariesStoreWithReachability(t *testing.T, primaries []prima
 			Cell:      "cell1",
 			Name:      p.id,
 		}
-		poolerState := &multiorchdatapb.PoolerHealthState{
+		poolerState := &snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id: id,
 				ShardRef: &clustermetadatapb.ShardRef{
@@ -645,7 +644,7 @@ func TestSnapshotShards_GroupsByShardRef(t *testing.T) {
 	ps := NewTestCache(t)
 
 	makePooler := func(name, db, tg, shard string, typ clustermetadatapb.PoolerType) *Pooler {
-		return NewPooler(&multiorchdatapb.PoolerHealthState{
+		return NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id:       &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "c1", Name: name},
 				ShardRef: &clustermetadatapb.ShardRef{Database: db, TableGroup: tg, Shard: shard},
@@ -688,7 +687,7 @@ func TestSnapshotShard_ErrorOnMissingShard(t *testing.T) {
 func TestSnapshotShard_ReturnsAllPoolersInShard(t *testing.T) {
 	ps := NewTestCache(t)
 
-	SeedCache(t, ps, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, ps, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "c1", Name: "primary"},
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -702,7 +701,7 @@ func TestSnapshotShard_ReturnsAllPoolersInShard(t *testing.T) {
 			PoolerType: clustermetadatapb.PoolerType_PRIMARY,
 		},
 	}, nil))
-	SeedCache(t, ps, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, ps, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "c1", Name: "replica"},
 			ShardRef: &clustermetadatapb.ShardRef{

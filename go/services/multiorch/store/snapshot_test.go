@@ -26,13 +26,12 @@ import (
 	"github.com/multigres/multigres/go/common/topoclient/poolerwatch"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 func seedPooler(t *testing.T, cache *PoolerCache, name string, shardRef *clustermetadatapb.ShardRef) {
 	t.Helper()
-	SeedCache(t, cache, NewPooler(&multiorchdatapb.PoolerHealthState{
+	SeedCache(t, cache, NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: name},
 			ShardRef: shardRef,
@@ -102,9 +101,9 @@ func TestHealthOf(t *testing.T) {
 	id := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "a"}
 
 	assert.Nil(t, healthOf(nil), "no rider")
-	assert.Nil(t, healthOf(NewPooler(&multiorchdatapb.PoolerHealthState{}, nil)), "rider with no identified pooler")
+	assert.Nil(t, healthOf(NewPooler(&snapshot.PoolerHealthState{}, nil)), "rider with no identified pooler")
 
-	health := &multiorchdatapb.PoolerHealthState{Multipooler: &clustermetadatapb.Multipooler{Id: id}}
+	health := &snapshot.PoolerHealthState{Multipooler: &clustermetadatapb.Multipooler{Id: id}}
 	got := healthOf(NewPooler(health, nil))
 	require.NotNil(t, got)
 	assert.Equal(t, "a", got.GetMultipooler().GetId().GetName())

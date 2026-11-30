@@ -24,7 +24,6 @@ import (
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 )
 
 // Shard is a frozen view of one shard: every pooler's health, each read once
@@ -35,7 +34,7 @@ type Shard struct {
 	ShardRef *clustermetadatapb.ShardRef
 	// Poolers holds the health snapshot of every pooler in the shard, captured
 	// once, so all reads agree.
-	Poolers []*multiorchdatapb.PoolerHealthState
+	Poolers []*PoolerHealthState
 
 	// Now is the evaluation timestamp (orchestrator clock) captured when this
 	// snapshot was taken. Analyzers use it — together with AvailabilityPolicy — to judge
@@ -79,7 +78,7 @@ func (sa *Shard) HighestIntendedRule() commonconsensus.RuleTransition {
 }
 
 // PoolerHealth returns the health snapshot for id, or nil if the shard has none.
-func (sa *Shard) PoolerHealth(id *clustermetadatapb.ID) *multiorchdatapb.PoolerHealthState {
+func (sa *Shard) PoolerHealth(id *clustermetadatapb.ID) *PoolerHealthState {
 	if id == nil {
 		return nil
 	}
@@ -97,6 +96,6 @@ func (sa *Shard) PoolerHealth(id *clustermetadatapb.ID) *multiorchdatapb.PoolerH
 // observed, so consumers that need its host and port gate on a non-nil result, not
 // on reachability. Being named does not make it established or serving: judge that
 // from the returned health.
-func (sa *Shard) IntendedLeaderHealth() *multiorchdatapb.PoolerHealthState {
+func (sa *Shard) IntendedLeaderHealth() *PoolerHealthState {
 	return sa.PoolerHealth(sa.HighestIntendedRule().IntendedLeaderID())
 }

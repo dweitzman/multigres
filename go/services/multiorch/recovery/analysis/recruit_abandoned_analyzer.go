@@ -19,7 +19,6 @@ import (
 	"fmt"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 )
@@ -52,7 +51,7 @@ func (a *RecruitAbandonedAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem,
 // stricter ValidateRevocation) so detection can't drift from enforcement.
 // Also consulted by ReplicaNotReplicatingAnalyzer to defer to this analyzer
 // instead of sending a SetPrimary the follower would just ignore.
-func revocationStrandsFollower(sa *snapshot.Shard, p *multiorchdatapb.PoolerHealthState) bool {
+func revocationStrandsFollower(sa *snapshot.Shard, p *snapshot.PoolerHealthState) bool {
 	if sa.HighestIntendedRule().IsEmpty() {
 		return false
 	}
@@ -64,7 +63,7 @@ func revocationStrandsFollower(sa *snapshot.Shard, p *multiorchdatapb.PoolerHeal
 // than sa.AvailabilityPolicy.RecruitAbandonedAfter. A revocation with no
 // coordinator_initiated_at (which a valid one always carries) is treated as
 // not-yet-aged, erring toward waiting.
-func revocationAgedPastThreshold(sa *snapshot.Shard, p *multiorchdatapb.PoolerHealthState) bool {
+func revocationAgedPastThreshold(sa *snapshot.Shard, p *snapshot.PoolerHealthState) bool {
 	initiatedAt := p.GetConsensusStatus().GetTermRevocation().GetCoordinatorInitiatedAt()
 	if initiatedAt == nil {
 		return false
@@ -72,7 +71,7 @@ func revocationAgedPastThreshold(sa *snapshot.Shard, p *multiorchdatapb.PoolerHe
 	return sa.Now.Sub(initiatedAt.AsTime()) >= sa.AvailabilityPolicy.RecruitAbandonedAfter
 }
 
-func (a *RecruitAbandonedAnalyzer) analyzePooler(sa *snapshot.Shard, pa *multiorchdatapb.PoolerHealthState) (*types.Problem, error) {
+func (a *RecruitAbandonedAnalyzer) analyzePooler(sa *snapshot.Shard, pa *snapshot.PoolerHealthState) (*types.Problem, error) {
 	if a.factory == nil {
 		return nil, errors.New("recovery action factory not initialized")
 	}

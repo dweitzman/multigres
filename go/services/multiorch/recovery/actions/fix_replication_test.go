@@ -35,8 +35,8 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	consensusdatapb "github.com/multigres/multigres/go/pb/consensusdata"
 	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // A transient failure, such as Postgres still restarting after a failover, must
@@ -72,10 +72,10 @@ func TestFixReplicationAction_RequiresHealthyLeader(t *testing.T) {
 func TestFixReplicationAction_DefersWhenReplicationStatusUnavailable(t *testing.T) {
 	replicaID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "replica"}
 	primaryID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "primary"}
-	replica := store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	replica := store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: replicaID},
 	}, nil)
-	primary := store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	primary := store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: primaryID},
 	}, nil)
 	client := &rpcclient.FakeClient{
@@ -138,7 +138,7 @@ func TestFixReplicationAction_ExecuteNoPrimary(t *testing.T) {
 		Cell:      "cell1",
 		Name:      "replica1",
 	}
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -198,7 +198,7 @@ func TestFixReplicationAction_ExecuteUnsupportedProblemCode(t *testing.T) {
 		Cell:      "cell1",
 		Name:      "replica1",
 	}
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -209,7 +209,7 @@ func TestFixReplicationAction_ExecuteUnsupportedProblemCode(t *testing.T) {
 			Type: clustermetadatapb.PoolerType_REPLICA,
 		},
 	}, nil))
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: fixReplPrimaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -289,7 +289,7 @@ func TestFixReplicationAction_ExecuteSuccessNotReplicating(t *testing.T) {
 		Cell:      "cell1",
 		Name:      "replica1",
 	}
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -307,7 +307,7 @@ func TestFixReplicationAction_ExecuteSuccessNotReplicating(t *testing.T) {
 		}},
 		Lsn: "0/1234",
 	}
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: fixReplPrimaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -412,7 +412,7 @@ func TestFixReplicationAction_ExecuteAlreadyConfigured(t *testing.T) {
 		Cell:      "cell1",
 		Name:      "replica1",
 	}
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -423,7 +423,7 @@ func TestFixReplicationAction_ExecuteAlreadyConfigured(t *testing.T) {
 			Type: clustermetadatapb.PoolerType_REPLICA,
 		},
 	}, nil))
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: fixReplPrimaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -536,7 +536,7 @@ func TestFixReplicationAction_ExecuteStreamingNullLsn(t *testing.T) {
 	}
 
 	poolerStore := store.NewTestCache(t)
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: replicaID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -547,7 +547,7 @@ func TestFixReplicationAction_ExecuteStreamingNullLsn(t *testing.T) {
 			Type: clustermetadatapb.PoolerType_REPLICA,
 		},
 	}, nil))
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: fixReplPrimaryID,
 			ShardRef: &clustermetadatapb.ShardRef{
@@ -635,7 +635,7 @@ func TestVerifyReplicationStarted_SlowWalReceiver(t *testing.T) {
 	action := NewFixReplicationAction(config.NewTestConfig(), fakeClient, nil, slog.Default())
 	action.verifyPollInterval = 10 * time.Millisecond // Fast polling for tests
 
-	replica := store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	replica := store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
 				Component: clustermetadatapb.ID_MULTIPOOLER,
@@ -728,14 +728,14 @@ func TestFixReplicationAction_ExecuteRetryWhenConnInfoSetButNotStreaming(t *test
 		TableGroup: "default",
 		Shard:      "0",
 	}
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       replicaID,
 			ShardRef: shardRef,
 			Type:     clustermetadatapb.PoolerType_REPLICA,
 		},
 	}, nil))
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       fixReplPrimaryID,
 			ShardRef: shardRef,
@@ -874,10 +874,10 @@ func TestFixReplicationAction_FailsWhenReplicationDoesNotStart(t *testing.T) {
 	require.NoError(t, ts.CreateMultipooler(ctx, replica))
 	require.NoError(t, ts.CreateMultipooler(ctx, primary))
 
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: replica,
 	}, nil))
-	store.SeedCache(t, poolerStore, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+	store.SeedCache(t, poolerStore, store.NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: primary,
 		Status:      &multipoolermanagerdatapb.Status{PostgresReady: true},
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{

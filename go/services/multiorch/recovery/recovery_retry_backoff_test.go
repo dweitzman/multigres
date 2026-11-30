@@ -36,7 +36,7 @@ import (
 	"github.com/multigres/multigres/go/services/multiorch/store"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // fakeClock is a manually advanced clock for the retry backoff tracker.
@@ -352,7 +352,7 @@ func newRetryBackoffHarness(t *testing.T, executeFn func(attempt int) error) *re
 
 	replicaID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "replica-pooler"}
 	poolerState := func(term int64) *store.Pooler {
-		return store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		return store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id:       replicaID,
 				ShardRef: &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "tg1", Shard: "0"},
@@ -394,7 +394,7 @@ func newRetryBackoffHarness(t *testing.T, executeFn func(attempt int) error) *re
 	detected.Store(true)
 	code := types.ProblemCode("TestRetryBackoffProblem")
 	analysis.SetTestAnalyzers([]analysis.Analyzer{&customAnalyzer{
-		analyzeFn: func(p *multiorchdatapb.PoolerHealthState) *types.Problem {
+		analyzeFn: func(p *snapshot.PoolerHealthState) *types.Problem {
 			if !detected.Load() {
 				return nil
 			}

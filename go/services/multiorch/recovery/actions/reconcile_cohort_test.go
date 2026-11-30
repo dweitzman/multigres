@@ -30,8 +30,8 @@ import (
 	"github.com/multigres/multigres/go/common/topoclient"
 	"github.com/multigres/multigres/go/common/topoclient/memorytopo"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 	"github.com/multigres/multigres/go/services/multiorch/store"
 )
@@ -63,7 +63,7 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 		t.Helper()
 		ts, _ := memorytopo.NewServerAndFactory(ctx, "cell1")
 		ps := store.NewTestCache(t)
-		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id:       primaryID,
 				ShardRef: shardRef,
@@ -80,7 +80,7 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 				CurrentPosition: &clustermetadatapb.PoolerPosition{Position: rule},
 			},
 		}, nil))
-		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id:       replicaID,
 				ShardRef: shardRef,
@@ -277,7 +277,7 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 		ts, _ := memorytopo.NewServerAndFactory(ctx, "cell1")
 		defer ts.Close()
 		ps := store.NewTestCache(t)
-		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id:       primaryID,
 				ShardRef: shardRef,
@@ -290,7 +290,7 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 			AvailabilityStatus: primaryFacts(),
 			ConsensusStatus:    &clustermetadatapb.ConsensusStatus{Id: primaryID, TermRevocation: &clustermetadatapb.TermRevocation{RevokedBelowTerm: 3}, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: rule}},
 		}, nil))
-		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
+		store.SeedCache(t, ps, store.NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id:       replicaID,
 				ShardRef: shardRef,

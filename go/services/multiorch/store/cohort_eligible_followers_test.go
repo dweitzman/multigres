@@ -20,12 +20,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 func TestCohortEligibleFollowerIDs(t *testing.T) {
 	pooler := func(name string) *Pooler {
-		return NewPooler(&multiorchdatapb.PoolerHealthState{
+		return NewPooler(&snapshot.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{
 				Id: &clustermetadatapb.ID{Cell: "zone1", Name: name},
 			},

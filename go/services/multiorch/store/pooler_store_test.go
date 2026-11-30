@@ -22,7 +22,7 @@ import (
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
-	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 
 	"github.com/multigres/multigres/go/common/mterrors"
 )
@@ -42,7 +42,7 @@ func poolerID(cell, name string) *clustermetadatapb.ID {
 // Passing leaderID=nil yields a rule with no leader (still bumps the rule
 // number).
 func withRule(id *clustermetadatapb.ID, coordinatorTerm, leaderSubterm int64, leaderID *clustermetadatapb.ID) *Pooler {
-	return NewPooler(&multiorchdatapb.PoolerHealthState{
+	return NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: id, ShardRef: shard()},
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{
 			CurrentPosition: &clustermetadatapb.PoolerPosition{
@@ -62,7 +62,7 @@ func withRule(id *clustermetadatapb.ID, coordinatorTerm, leaderSubterm int64, le
 // ConsensusStatus — i.e. a pooler the cache knows about but who hasn't
 // reported consensus state yet.
 func withoutRule(id *clustermetadatapb.ID) *Pooler {
-	return NewPooler(&multiorchdatapb.PoolerHealthState{
+	return NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: id, ShardRef: shard()},
 	}, nil)
 }
@@ -72,7 +72,7 @@ func withoutRule(id *clustermetadatapb.ID) *Pooler {
 // proposalLeaderID — e.g. a self-promotion whose fresh proposal reached this
 // node's WAL but was never marked decided.
 func withProposal(id *clustermetadatapb.ID, decisionTerm int64, decisionLeaderID *clustermetadatapb.ID, proposalTerm int64, proposalLeaderID *clustermetadatapb.ID) *Pooler {
-	return NewPooler(&multiorchdatapb.PoolerHealthState{
+	return NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{Id: id, ShardRef: shard()},
 		ConsensusStatus: &clustermetadatapb.ConsensusStatus{
 			CurrentPosition: &clustermetadatapb.PoolerPosition{
@@ -228,7 +228,7 @@ func TestFindShardMembers_OnlyShardScoped(t *testing.T) {
 	defer cache.Shutdown()
 
 	inShard := withoutRule(poolerID("zone1", "in"))
-	otherShard := NewPooler(&multiorchdatapb.PoolerHealthState{
+	otherShard := NewPooler(&snapshot.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id:       poolerID("zone1", "other"),
 			ShardRef: &clustermetadatapb.ShardRef{Database: "db", TableGroup: "tg", Shard: "other"},
