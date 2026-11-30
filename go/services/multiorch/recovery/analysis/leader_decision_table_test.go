@@ -42,7 +42,7 @@ type leaderCase struct {
 	live      bool   // multiorch holds a fresh observation of the leader
 	postgres  string // primary, standby, unknown, promoting (legacy PROMOTING)
 	wal       string // the leader's WAL rule: none, self-decided, self-proposed, own-change, other
-	told      string // a rule told by RPC: none, self-ahead
+	told      string // a rule told by RPC: none, or self-ahead (Promote's rule for term 6)
 	promote   string // promote_running: running, idle, unreported
 	leaving   bool   // the leader reports itself cohort-ineligible
 	ruleFresh bool   // the shard's rule is younger than the promotion grace
@@ -54,15 +54,21 @@ func (c leaderCase) String() string {
 		c.live, c.postgres, c.wal, c.told, c.promote, c.leaving, c.ruleFresh, c.streaming)
 }
 
-// allLeaderCases enumerates every combination of the dimensions.
-func allLeaderCases() []leaderCase {
+// allLeaderCases enumerates every combination of the dimensions. A leaving
+// leader is always replaced (an invariant), so the golden table leaves those
+// states out; the invariants still check them.
+func allLeaderCases(includeLeaving bool) []leaderCase {
+	leavingValues := []bool{false}
+	if includeLeaving {
+		leavingValues = []bool{false, true}
+	}
 	var cases []leaderCase
 	for _, live := range []bool{true, false} {
 		for _, pg := range []string{"primary", "standby", "unknown", "promoting"} {
 			for _, wal := range []string{"none", "self-decided", "self-proposed", "own-change", "other"} {
 				for _, told := range []string{"none", "self-ahead"} {
 					for _, promote := range []string{"running", "idle", "unreported"} {
-						for _, leaving := range []bool{false, true} {
+						for _, leaving := range leavingValues {
 							for _, fresh := range []bool{true, false} {
 								for _, streaming := range []bool{false, true} {
 									cases = append(cases, leaderCase{live, pg, wal, told, promote, leaving, fresh, streaming})
@@ -138,9 +144,17 @@ func buildLeaderCase(c leaderCase) *snapshot.Shard {
 		leader.ConsensusStatus.CurrentPosition.Position = &clustermetadatapb.RulePosition{Decision: dtRule(4, dtPrior)}
 	}
 	if c.told == "self-ahead" {
-		// As a coordinator sends it: the outgoing decision plus the new proposal.
+		// As in production: the coordinator recruited the leader for term 6 (it
+		// accepted the revocation) and Promote recorded the outgoing decision
+		// plus the new proposal, which becomes the shard's highest rule.
+		proposal := dtRule(6, dtLeader)
+		proposal.CreationTime = shardRule.GetCreationTime()
 		leader.ConsensusStatus.ReplicationPrimary = &clustermetadatapb.ReplicationPrimary{
-			Position: &clustermetadatapb.RulePosition{Decision: dtRule(4, dtPrior), Proposal: dtRule(6, dtLeader)},
+			Position: &clustermetadatapb.RulePosition{Decision: dtRule(5, dtLeader), Proposal: proposal},
+		}
+		leader.ConsensusStatus.TermRevocation = &clustermetadatapb.TermRevocation{
+			RevokedBelowTerm: 6,
+			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
 		}
 	}
 	setCasePostgres(leader, c.postgres)
@@ -204,7 +218,7 @@ func decideLeaderCase(t *testing.T, analyzer *LeaderNeedsReplacementAnalyzer, c 
 func TestLeaderDecisionTable(t *testing.T) {
 	analyzer := &LeaderNeedsReplacementAnalyzer{factory: newTestActionFactory()}
 	var b strings.Builder
-	for _, c := range allLeaderCases() {
+	for _, c := range allLeaderCases(false) {
 		fmt.Fprintf(&b, "%s -> %s\n", c, decideLeaderCase(t, analyzer, c))
 	}
 	got := b.String()
@@ -225,7 +239,7 @@ func TestLeaderDecisionTable(t *testing.T) {
 // test for still fails.
 func TestLeaderDecisionInvariants(t *testing.T) {
 	analyzer := &LeaderNeedsReplacementAnalyzer{factory: newTestActionFactory()}
-	for _, c := range allLeaderCases() {
+	for _, c := range allLeaderCases(true) {
 		problems, err := analyzer.Analyze(buildLeaderCase(c))
 		require.NoError(t, err, "%s", c)
 		var failover *types.Problem
