@@ -15,6 +15,8 @@
 package ha
 
 import (
+	"fmt"
+
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 )
@@ -32,36 +34,21 @@ type PoolerReport struct {
 	LeadershipMode clustermetadatapb.LeadershipMode
 }
 
-// LeaderNeedsReplacement reports whether a leader's own report says it should
-// be replaced: it is leaving the cohort (CohortIneligible) or its postgres was
-// demoted (LeaderPostgresDemoted).
+// LeaderNeedsReplacement reports whether a leader's own report says it is
+// leaving: it is unwilling to serve in the cohort (CohortIneligible), or, from
+// older poolers, it requested demotion at its current term. The leader states
+// this itself, so a fresher report can't refute it.
 func LeaderNeedsReplacement(r PoolerReport) bool {
 	// A static leader leads without consensus, so there is no one to replace it.
 	if r.LeadershipMode == clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC {
 		return false
 	}
-	return CohortIneligible(r.Availability) || LeaderPostgresDemoted(r)
+	return CohortIneligible(r.Availability) || legacyRequestedDemotion(r)
 }
 
-// LeaderPostgresDemoted reports whether the rule in a pooler's own WAL names it
-// leader while its postgres is a standby. Only a primary can write that rule,
-// and the pooler reads it before its postgres status, so this means postgres
-// was demoted after promoting. Two cases don't count:
-//   - a rule learned only by RPC (ReplicationPrimary): Promote records it
-//     before pg_promote runs;
-//   - a rule revoked by a recruit the pooler accepted: recruiting a leader
-//     makes it a standby, and a coordinator is replacing it.
-//
-// Older poolers reported this themselves as REQUESTING_DEMOTION at their current
-// term; that is honored too until no such poolers remain.
-func LeaderPostgresDemoted(r PoolerReport) bool {
-	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
-	walRule := commonconsensus.PossiblyUndecidedRule(walPosition)
-	if PostgresIsStandby(r.Availability) &&
-		commonconsensus.RuleNamesLeader(walRule, r.Consensus.GetId()) &&
-		!commonconsensus.IsRuleRevoked(walPosition, r.Consensus.GetTermRevocation()) {
-		return true
-	}
+// legacyRequestedDemotion reports REQUESTING_DEMOTION at the pooler's current
+// term, which older poolers publish when they resign.
+func legacyRequestedDemotion(r PoolerReport) bool {
 	ls := r.Availability.GetLeadershipStatus()
 	if ls.GetSignal() != clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION {
 		return false
@@ -71,24 +58,81 @@ func LeaderPostgresDemoted(r PoolerReport) bool {
 	return ls.GetLeaderTerm() != 0 && ls.GetLeaderTerm() == term
 }
 
-// PromotionPhase is how far a pooler has got in becoming leader, from its own
-// report.
-type PromotionPhase int
+// WriteBlocker is what, by a leader's own report, keeps it from accepting
+// writes. Each is a cause for multiorch to weigh, not proof the leader is gone.
+type WriteBlocker int
 
 const (
-	// PromotionNone: the pooler isn't becoming leader.
-	PromotionNone PromotionPhase = iota
-	// PromotionRunning: the pooler is becoming leader and Promote is running.
-	PromotionRunning
-	// PromotionAbandoned: the pooler is becoming leader but no Promote is
-	// running, so none will finish.
-	PromotionAbandoned
+	// WriteBlockerNone: the report shows nothing in the way. Whether postgres
+	// is up and ready is judged separately.
+	WriteBlockerNone WriteBlocker = iota
+	// WriteBlockerPromoting: Promote is running and hasn't finished.
+	WriteBlockerPromoting
+	// WriteBlockerPromotionAbandoned: the pooler was told to lead but no
+	// Promote is running, so the promotion will never finish.
+	WriteBlockerPromotionAbandoned
+	// WriteBlockerDemoted: the pooler promoted, then its postgres became a
+	// standby.
+	WriteBlockerDemoted
+	// WriteBlockerInRecovery: postgres is a standby and the pooler doesn't
+	// know it leads, e.g. it never received Promote or a recruit revoked it.
+	WriteBlockerInRecovery
 )
 
-// LeaderPromotionPhase reports whether the pooler is becoming leader: a rule
-// naming it is recorded by RPC ahead of its WAL, or proposed in its WAL but not
-// yet decided.
-func LeaderPromotionPhase(r PoolerReport) PromotionPhase {
+// String describes the blocker in a few words, for logs and problem reports.
+func (b WriteBlocker) String() string {
+	switch b {
+	case WriteBlockerNone:
+		return "nothing blocks writes"
+	case WriteBlockerPromoting:
+		return "promotion still running"
+	case WriteBlockerPromotionAbandoned:
+		return "promotion stopped before finishing"
+	case WriteBlockerDemoted:
+		return "promoted, then postgres became a standby"
+	case WriteBlockerInRecovery:
+		return "postgres in recovery without being told to lead"
+	default:
+		return fmt.Sprintf("WriteBlocker(%d)", int(b))
+	}
+}
+
+// LeaderWriteBlocker reports what keeps a pooler that multiorch considers
+// leader from accepting writes. It reads only the pooler's own report.
+func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
+	if postgresDemoted(r) {
+		return WriteBlockerDemoted
+	}
+	if becomingLeader(r) {
+		if PromoteRunning(r.Availability) {
+			return WriteBlockerPromoting
+		}
+		return WriteBlockerPromotionAbandoned
+	}
+	if PostgresIsStandby(r.Availability) {
+		return WriteBlockerInRecovery
+	}
+	return WriteBlockerNone
+}
+
+// postgresDemoted reports whether the rule in a pooler's own WAL names it
+// leader while its postgres is a standby. Only a primary can write that rule,
+// and the pooler reads it before its postgres status, so postgres was demoted
+// after promoting. Two cases don't count:
+//   - a rule recorded only by RPC (ReplicationPrimary): Promote records it
+//     before pg_promote runs;
+//   - a rule revoked by a recruit the pooler accepted: recruiting a leader
+//     makes it a standby, and a coordinator is replacing it.
+func postgresDemoted(r PoolerReport) bool {
+	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
+	return PostgresIsStandby(r.Availability) &&
+		commonconsensus.RuleNamesLeader(commonconsensus.PossiblyUndecidedRule(walPosition), r.Consensus.GetId()) &&
+		!commonconsensus.IsRuleRevoked(walPosition, r.Consensus.GetTermRevocation())
+}
+
+// becomingLeader reports whether a rule naming the pooler is recorded by RPC
+// ahead of its WAL, or proposed in its WAL but not yet decided.
+func becomingLeader(r PoolerReport) bool {
 	self := r.Consensus.GetId()
 	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
 	rpcPosition := commonconsensus.ReplicationPrimaryOrNil(r.Consensus).GetPosition()
@@ -96,14 +140,7 @@ func LeaderPromotionPhase(r PoolerReport) PromotionPhase {
 		commonconsensus.CompareRulePosition(rpcPosition, walPosition) > 0
 	proposedInWAL := !commonconsensus.IsRuleDecided(walPosition) &&
 		commonconsensus.RuleNamesLeader(walPosition.GetProposal(), self)
-	switch {
-	case !recordedAhead && !proposedInWAL:
-		return PromotionNone
-	case PromoteRunning(r.Availability):
-		return PromotionRunning
-	default:
-		return PromotionAbandoned
-	}
+	return recordedAhead || proposedInWAL
 }
 
 // PromoteRunning reports whether a Promote is running on the pooler. Older

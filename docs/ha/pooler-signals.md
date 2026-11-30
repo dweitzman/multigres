@@ -10,7 +10,7 @@ decisions depend on.
 | -------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Facts          | `AvailabilityStatus.facts` (`AvailabilityFacts`)   | What the pooler observes about itself, such as its postgres status. Raw observations, never conclusions. |
 | Intent         | `AvailabilityStatus.intent` (`AvailabilityIntent`) | What the pooler wants, such as a preference not to lead. Each field documents its strength.              |
-| Interpretation | `go/common/ha` (`pooler_signals.go`)               | Pure functions that turn facts, intent and `ConsensusStatus` into answers like `LeaderPostgresDemoted`.  |
+| Interpretation | `go/common/ha` (`pooler_signals.go`)               | Pure functions that turn facts, intent and `ConsensusStatus` into answers like `LeaderWriteBlocker`.     |
 
 Poolers report facts and intent. They never report verdicts like "replace me":
 multiorch decides what the signals imply. That keeps the policy in one place,
@@ -41,6 +41,23 @@ deliberate:
   disagree. Test that they match.
 - Keep a field's name and type in a copy only if the meaning is identical. If
   decision logic needs a different meaning, give it a different name.
+
+## Which rule counts
+
+A pooler knows a rule at one of three tiers:
+
+| Tier     | Where                                                     | Meaning                                                                      |
+| -------- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Decided  | its WAL, as the decision                                  | The pooler recorded the rule as decided.                                     |
+| Proposed | its WAL, as a proposal                                    | The leader wrote it; it may still be discarded.                              |
+| Intended | recorded by RPC (`replication_primary`), ahead of its WAL | What the pooler was told. Promote records it before pg_promote, for example. |
+
+Decided and proposed rules are evidence. "Decided" is this pooler's own record:
+a proposal can reach quorum before any pooler records it as decided. An intended rule isn't evidence
+that anything happened. HA judgments, such as whether a leader was demoted, and
+write safety use evidence only. Convergence, such as choosing whom to follow,
+may act on intent. Name helpers for the tiers they read: `HighestIntendedRule`
+and `SelfConsensusRole` include the intended rule.
 
 ## Read order
 
@@ -98,14 +115,15 @@ did before the fact existed, and counts PROMOTING as running.
 
 ## Migration targets
 
-Fields that predate this layout:
+Fields and code that predate this layout, with their end states:
 
-- `AvailabilityStatus.cohort_eligibility_status` is intent and should move into
+- `AvailabilityStatus.cohort_eligibility_status` is intent: it moves into
   `intent`.
-- `AvailabilityStatus.suspected_divergence` is a fact and should move into
-  `facts`.
-- `AvailabilityStatus.leadership_status` is no longer published and is read only
-  from older poolers.
-- Some decision code still reads `Status` directly, for example failover-slot
-  readiness and postgres readiness. These should become facts read through the
-  interpretation layer as that code is touched.
+- `AvailabilityStatus.suspected_divergence` is a fact: it moves into `facts`.
+- Decision code reads no `Status` field. Failover-slot readiness and postgres
+  readiness become facts, moved as that code is touched.
+- `AvailabilityStatus.leadership_status` (REQUESTING_DEMOTION) and the PROMOTING
+  postgres status are read only from older poolers. Delete them, and the
+  pooler's `promotionInProgress`, once no supported version needs them.
+- `ReplicationPrimary` is renamed `IntendedPrimary`, so the proto names its
+  tier.

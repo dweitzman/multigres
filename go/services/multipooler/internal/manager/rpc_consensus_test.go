@@ -1199,13 +1199,13 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 			require.Equal(t, commonconsensus.ConsensusRoleLeader, commonconsensus.SelfConsensusRole(r.Consensus),
 				"precondition: the pooler already believes it leads")
 			assert.False(t, ha.LeaderNeedsReplacement(r), "before pg_promote")
-			assert.Equal(t, ha.PromotionRunning, ha.LeaderPromotionPhase(r), "before pg_promote")
+			assert.Equal(t, ha.WriteBlockerPromoting, ha.LeaderWriteBlocker(r), "before pg_promote")
 		}
 		rs.afterPromotionHook = func(ctx context.Context) {
 			sawAfter = true
 			r := report(t, ctx, pm, primary)
 			assert.False(t, ha.LeaderNeedsReplacement(r), "after pg_promote, before the rule write")
-			assert.Equal(t, ha.PromotionRunning, ha.LeaderPromotionPhase(r), "after pg_promote, before the rule write")
+			assert.Equal(t, ha.WriteBlockerPromoting, ha.LeaderWriteBlocker(r), "after pg_promote, before the rule write")
 		}
 
 		_, err := pm.Promote(t.Context(), req)
@@ -1213,9 +1213,9 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		require.True(t, sawBefore && sawAfter, "both promotion hooks should run")
 
 		assert.False(t, ha.LeaderNeedsReplacement(report(t, t.Context(), pm, primary)), "promoted")
-		assert.Equal(t, ha.PromotionNone, ha.LeaderPromotionPhase(report(t, t.Context(), pm, primary)), "promoted")
+		assert.Equal(t, ha.WriteBlockerNone, ha.LeaderWriteBlocker(report(t, t.Context(), pm, primary)), "promoted")
 		// Control: once the rule is in its WAL, a standby postgres is a real demotion.
-		assert.True(t, ha.LeaderNeedsReplacement(report(t, t.Context(), pm, standby)), "demoted after promoting")
+		assert.Equal(t, ha.WriteBlockerDemoted, ha.LeaderWriteBlocker(report(t, t.Context(), pm, standby)), "demoted after promoting")
 	})
 
 	t.Run("failed before pg_promote", func(t *testing.T) {
@@ -1231,7 +1231,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		// after a refresh.
 		r := report(t, t.Context(), pm, standby)
 		assert.False(t, ha.LeaderNeedsReplacement(r))
-		assert.Equal(t, ha.PromotionAbandoned, ha.LeaderPromotionPhase(r))
+		assert.Equal(t, ha.WriteBlockerPromotionAbandoned, ha.LeaderWriteBlocker(r))
 	})
 }
 

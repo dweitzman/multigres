@@ -140,9 +140,8 @@ func intendedLeaderObservedLive(sa *snapshot.Shard) bool {
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderLivenessFreshness)
 }
 
-// intendedLeaderNeedsReplacement reports whether the leader's own report says it should
-// be replaced: it is leaving the cohort, or it believes it is leader but its
-// postgres is a standby (see ha.LeaderNeedsReplacement).
+// intendedLeaderNeedsReplacement reports whether the leader's own report says it
+// is leaving (see ha.LeaderNeedsReplacement).
 func intendedLeaderNeedsReplacement(sa *snapshot.Shard) bool {
 	return ha.LeaderNeedsReplacement(types.HAReport(sa.IntendedLeaderHealth()))
 }
@@ -171,8 +170,8 @@ func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
 // intendedLeaderServing reports whether the leader is a healthy, currently-serving
 // primary suitable to drive a leader-led change (cohort reconcile, replica
 // re-pointing): a recent observation (within the policy's leader-change
-// freshness), postgres accepting connections, and not resigned. This is the Q3
-// gate — not latency-sensitive, so requiring freshness merely defers a
+// freshness), postgres accepting connections, not resigned, and nothing but a
+// running Promote keeping it from writes. This is the Q3 gate — not latency-sensitive, so requiring freshness merely defers a
 // non-urgent change when our view of the leader is stale.
 //
 // It does not check that the leader has installed the intended rule, so a leader
@@ -181,9 +180,11 @@ func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
 //
 // TODO: also require the leader's recorded position to carry the intended rule.
 func intendedLeaderServing(sa *snapshot.Shard) bool {
+	blocker := intendedLeaderWriteBlocker(sa)
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
 		intendedLeaderPostgresReady(sa) &&
-		!intendedLeaderNeedsReplacement(sa)
+		!intendedLeaderNeedsReplacement(sa) &&
+		(blocker == ha.WriteBlockerNone || blocker == ha.WriteBlockerPromoting)
 }
 
 // intendedLeaderPostgresRunning reports whether the leader's last snapshot shows its
@@ -201,41 +202,19 @@ func intendedLeaderLastPostgresReadyTime(sa *snapshot.Shard) time.Time {
 	return time.Time{}
 }
 
-// intendedLeaderPromotionPhase reports how far the leader has got in becoming
-// leader, from its last snapshot (see ha.LeaderPromotionPhase).
-func intendedLeaderPromotionPhase(sa *snapshot.Shard) ha.PromotionPhase {
-	return ha.LeaderPromotionPhase(types.HAReport(sa.IntendedLeaderHealth()))
-}
-
-// intendedLeaderInRecovery reports whether the leader's last snapshot shows its postgres
-// genuinely in recovery as a STANDBY (pg_is_in_recovery() = true) — a node the
-// consensus rule names as leader but whose postgres never left recovery and so
-// cannot accept writes. Mirrors snapshot.LeaderWritesProgressing's rule that recovery
-// mode is what actually precludes writes.
-//
-// This is deliberately the STANDBY state specifically, not "anything other than
-// PRIMARY": a standby answers pg_isready continuously, so it keeps postgres_ready
-// (and LastPostgresReadyTime) fresh and would otherwise pass both the healthy
-// fast-path and the anti-flap grace forever (see leaderReplacementCause). Transient
-// non-primary states (STARTING/UNKNOWN during a restart or a wedged postgres) lose
-// pg_isready, so the anti-flap timeout already fails them over — treating them as
-// "in recovery" here would instead fail over every primary restart. PROMOTING is
-// handled upstream by inPromotionGrace.
-func intendedLeaderInRecovery(sa *snapshot.Shard) bool {
-	return ha.PostgresIsStandby(sa.IntendedLeaderHealth().GetAvailabilityStatus())
+// intendedLeaderWriteBlocker reports what, by its last snapshot, keeps the leader
+// from accepting writes (see ha.LeaderWriteBlocker).
+func intendedLeaderWriteBlocker(sa *snapshot.Shard) ha.WriteBlocker {
+	return ha.LeaderWriteBlocker(types.HAReport(sa.IntendedLeaderHealth()))
 }
 
 // inPromotionGrace reports whether failover should be held off because the live
-// leader's Promote is still running (see ha.LeaderPromotionPhase). Postgres may
-// be a standby until pg_promote, and the rule waits on followers' acks after.
-// Bounded by rule age, so a Promote that hangs is still replaced. A postgres
-// demoted after its rule reached the WAL is not held.
+// leader's Promote is still running. Postgres may be a standby until
+// pg_promote, and the rule waits on followers' acks after. Bounded by rule age,
+// so a Promote that hangs is still replaced.
 func inPromotionGrace(sa *snapshot.Shard) bool {
-	if !intendedLeaderObservedLive(sa) || !intendedLeaderPostgresRunning(sa) {
-		return false
-	}
-	report := types.HAReport(sa.IntendedLeaderHealth())
-	if ha.LeaderPromotionPhase(report) != ha.PromotionRunning || ha.LeaderPostgresDemoted(report) {
+	if !intendedLeaderObservedLive(sa) || !intendedLeaderPostgresRunning(sa) ||
+		intendedLeaderWriteBlocker(sa) != ha.WriteBlockerPromoting {
 		return false
 	}
 	ruleAge := sa.Now.Sub(sa.HighestIntendedRule().PossiblyUndecidedRule().GetCreationTime().AsTime())
@@ -447,29 +426,15 @@ func (a *LeaderNeedsReplacementAnalyzer) leaderReplacementCause(
 			fmt.Sprintf("Leader for shard %s is stepping down", sa.ShardRef), false
 	}
 
-	// A promotion no Promote is still running will never finish, whatever postgres
-	// reports. Not conclusive: a fresh report may show it retried or completed.
-	if leaderLive && intendedLeaderPromotionPhase(sa) == ha.PromotionAbandoned {
-		return types.ProblemLeaderUnhealthy,
-			fmt.Sprintf("Leader for shard %s was told to lead but its promotion stopped before finishing", sa.ShardRef), false
-	}
-
-	// A live leader whose postgres is in recovery (a STANDBY) cannot accept writes:
-	// the consensus rule names it leader but its postgres never left recovery. It
-	// answers pg_isready continuously, so without this guard it would pass BOTH the
-	// healthy fast-path below and the anti-flap grace (running + recently-ready)
-	// forever — masking the absence of a writable primary and emitting only an
-	// alert-only ShardAtRisk instead of routing to failover. Convict it so a real
-	// primary is promoted. Placed before both healthy verdicts to guard the whole
-	// live-leader path. (PROMOTING is handled upstream by inPromotionGrace; transient
-	// non-ready states are handled by the anti-flap timeout — see intendedLeaderInRecovery.)
-	//
-	// A leader that knows it is leader but is a standby is already caught above
-	// (intendedLeaderNeedsReplacement). This catches the rest: the rule names this
-	// pooler but it never learned so, e.g. a Promote() that never reached it.
-	if leaderLive && intendedLeaderInRecovery(sa) {
-		return types.ProblemLeaderUnhealthy,
-			fmt.Sprintf("Leader for shard %s is reachable but its postgres is in recovery (not a primary)", sa.ShardRef), false
+	// A live leader whose own report says something keeps it from writes. These
+	// are first-hand causes, not proof: a fresh report may show the promotion
+	// retried or finished, so they are verified before acting. They come before
+	// both healthy verdicts below because a standby answers pg_isready
+	// continuously and would otherwise pass them forever.
+	if leaderLive {
+		if description := writeBlockerDescription(sa); description != "" {
+			return types.ProblemLeaderUnhealthy, description, false
+		}
 	}
 
 	// Healthy and serving as a postgres primary — but still check the
@@ -519,6 +484,27 @@ func (a *LeaderNeedsReplacementAnalyzer) leaderReplacementCause(
 	// NEITHER — inconclusive, NOT healthy: we may simply not have looked long enough
 	// (a freshly (re)started orch, or followers mid-reconnect).
 	return "", "", true
+}
+
+// writeBlockerDescription describes what keeps a live leader from writes, or
+// returns "" if nothing in its report does (or its Promote is within grace,
+// which Analyze handles first).
+//
+// Only a standby counts as in recovery: STARTING or UNKNOWN during a restart
+// lose pg_isready, and the anti-flap timeout below handles them.
+func writeBlockerDescription(sa *snapshot.Shard) string {
+	blocker := intendedLeaderWriteBlocker(sa)
+	switch blocker {
+	case ha.WriteBlockerNone:
+		return ""
+	case ha.WriteBlockerPromoting:
+		if !ha.PostgresIsStandby(sa.IntendedLeaderHealth().GetAvailabilityStatus()) {
+			return ""
+		}
+		return fmt.Sprintf("Leader for shard %s can't accept writes: %s past the grace period, postgres a standby", sa.ShardRef, blocker)
+	default:
+		return fmt.Sprintf("Leader for shard %s can't accept writes: %s", sa.ShardRef, blocker)
+	}
 }
 
 // revocationSufficient reports whether a set of cohort members leaving the leader is

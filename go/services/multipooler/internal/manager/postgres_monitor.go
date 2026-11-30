@@ -990,8 +990,8 @@ func (pm *MultipoolerManager) determineRoleAction(role commonconsensus.Consensus
 	// Postgres: STANDBY / RECOVERY MODE
 	// Diagnosis: non-functioning primary. A static leader promotes itself; see
 	// consensus.ConsensusManager.LeaderInRecoveryAction. A coordinated one needs
-	// no action of its own: its health reports that it isn't serving (see
-	// ConsensusManager.LeadershipStatus) and a coordinator re-elects. It falls
+	// no action of its own: its report shows a standby postgres, which multiorch
+	// reads as a demoted leader (ha.LeaderWriteBlocker) and replaces. It falls
 	// through to the drift check, which stops writes while postgres is a standby.
 	if role == commonconsensus.ConsensusRoleLeader && !state.pgMode.OutOfRecovery() {
 		if pm.consensusMgr.LeaderInRecoveryAction(state.pgMode) == consensus.LeaderRecoveryActionSelfPromote {

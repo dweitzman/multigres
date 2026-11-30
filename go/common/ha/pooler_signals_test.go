@@ -220,62 +220,16 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
 			},
 		}
-		assert.True(t, LeaderPostgresDemoted(*p), "the fact holds regardless of mode")
 		assert.False(t, LeaderNeedsReplacement(*p))
 	})
-}
 
-func TestLeaderPostgresDemoted(t *testing.T) {
-	withPostgres := func(p *PoolerReport, st clustermetadatapb.PostgresStatus) *PoolerReport {
+	t.Run("a demoted leader is a cause, not a resignation", func(t *testing.T) {
+		p := poolerWithLeaderTerm(t, 5)
 		p.Availability = &clustermetadatapb.AvailabilityStatus{
-			Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: st},
+			Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY},
 		}
-		return p
-	}
-	tests := []struct {
-		name string
-		p    *PoolerReport
-		want bool
-	}{
-		{name: "named leader, postgres a standby", p: withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY), want: true},
-		{name: "named leader by its undecided proposal, postgres a standby", p: withPostgres(poolerWithLeaderTermViaProposal(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY), want: true},
-		{name: "named leader, postgres a primary", p: withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)},
-		{name: "named leader, postgres promoting", p: withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING)},
-		// Starting or unknown is not evidence of recovery; other checks handle a
-		// leader whose postgres is down or restarting.
-		{name: "named leader, postgres starting", p: withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STARTING)},
-		{name: "named leader, postgres unknown", p: withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN)},
-		{name: "no status reported", p: poolerWithLeaderTerm(t, 5)},
-		{name: "empty report", p: &PoolerReport{}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, LeaderPostgresDemoted(*tc.p))
-		})
-	}
-
-	t.Run("named leader only by an RPC-recorded rule while promote is under way", func(t *testing.T) {
-		// Promote records the proposed rule before pg_promote; the rule isn't in
-		// the pooler's WAL yet, so a standby postgres is expected.
-		p := withPostgres(&PoolerReport{Consensus: &clustermetadatapb.ConsensusStatus{Id: &clustermetadatapb.ID{Name: "mp1"}}}, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY)
-		p.Consensus.ReplicationPrimary = &clustermetadatapb.ReplicationPrimary{
-			Position: &clustermetadatapb.RulePosition{Proposal: &clustermetadatapb.ShardRule{
-				LeaderId:   &clustermetadatapb.ID{Name: "mp1"},
-				RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 6},
-			}},
-		}
-		assert.False(t, LeaderPostgresDemoted(*p))
-	})
-
-	t.Run("another node is the named leader", func(t *testing.T) {
-		p := withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY)
-		p.Consensus.CurrentPosition.Position.Decision.LeaderId = &clustermetadatapb.ID{Name: "other"}
-		assert.False(t, LeaderPostgresDemoted(*p))
-	})
-
-	t.Run("a demoted leader needs replacement", func(t *testing.T) {
-		p := withPostgres(poolerWithLeaderTerm(t, 5), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY)
-		assert.True(t, LeaderNeedsReplacement(*p))
+		require.Equal(t, WriteBlockerDemoted, LeaderWriteBlocker(*p))
+		assert.False(t, LeaderNeedsReplacement(*p))
 	})
 }
 
@@ -289,65 +243,76 @@ func TestPrefersNotToLead(t *testing.T) {
 	}))
 }
 
-func TestLeaderPostgresDemoted_RecruitedLeaderIsNotDemoted(t *testing.T) {
-	// Recruiting the leader makes its postgres a standby while a coordinator
-	// replaces it; that is expected, not a demotion.
-	p := poolerWithLeaderTerm(t, 5)
-	p.Availability = &clustermetadatapb.AvailabilityStatus{
-		Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY},
-	}
-	require.True(t, LeaderPostgresDemoted(*p), "precondition: demoted before the recruit")
-
-	p.Consensus.TermRevocation = &clustermetadatapb.TermRevocation{
-		RevokedBelowTerm: 6,
-		OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
-	}
-	assert.False(t, LeaderPostgresDemoted(*p))
-}
-
-func TestLeaderPromotionPhase(t *testing.T) {
+func TestLeaderWriteBlocker(t *testing.T) {
 	self := &clustermetadatapb.ID{Name: "mp1"}
 	other := &clustermetadatapb.ID{Name: "mp2"}
 	rule := func(term int64, leader *clustermetadatapb.ID) *clustermetadatapb.ShardRule {
 		return &clustermetadatapb.ShardRule{LeaderId: leader, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: term}}
 	}
-	report := func(wal, rpc *clustermetadatapb.RulePosition, promoteRunning bool) PoolerReport {
+	const (
+		standby   = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
+		primary   = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
+		promoting = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
+		starting  = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STARTING
+		unknown   = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN
+	)
+	report := func(wal, rpc *clustermetadatapb.RulePosition, pg clustermetadatapb.PostgresStatus, promoteRunning bool) PoolerReport {
 		cs := &clustermetadatapb.ConsensusStatus{Id: self, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: wal}}
 		if rpc != nil {
 			cs.ReplicationPrimary = &clustermetadatapb.ReplicationPrimary{Position: rpc}
 		}
 		return PoolerReport{
-			Consensus:    cs,
-			Availability: &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{PromoteRunning: promoteRunning}},
+			Consensus: cs,
+			Availability: &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+				PostgresStatus: pg, PromoteRunning: promoteRunning,
+			}},
 		}
 	}
-	oldRule := &clustermetadatapb.RulePosition{Decision: rule(5, other)}
+	otherLeads := &clustermetadatapb.RulePosition{Decision: rule(5, other)}
+	selfLeads := &clustermetadatapb.RulePosition{Decision: rule(5, self)}
+	selfProposed := &clustermetadatapb.RulePosition{Decision: rule(4, self), Proposal: rule(5, self)}
 	// As the coordinator sends it: the outgoing decision plus the new proposal.
 	toldToLead := &clustermetadatapb.RulePosition{Decision: rule(5, other), Proposal: rule(6, self)}
 
 	tests := []struct {
 		name string
 		r    PoolerReport
-		want PromotionPhase
+		want WriteBlocker
 	}{
-		{"nothing reported", PoolerReport{}, PromotionNone},
-		{"follower", report(oldRule, nil, false), PromotionNone},
-		{"told to lead, Promote running", report(oldRule, toldToLead, true), PromotionRunning},
-		{"told to lead, no Promote running", report(oldRule, toldToLead, false), PromotionAbandoned},
-		{"re-promoted at a higher term", report(&clustermetadatapb.RulePosition{Decision: rule(5, self)}, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, true), PromotionRunning},
-		{"proposal in its WAL, Promote running", report(toldToLead, toldToLead, true), PromotionRunning},
-		{"proposal in its WAL, no Promote running", report(toldToLead, toldToLead, false), PromotionAbandoned},
-		{"decided in its WAL", report(&clustermetadatapb.RulePosition{Decision: rule(6, self)}, &clustermetadatapb.RulePosition{Decision: rule(6, self)}, false), PromotionNone},
+		{"nothing reported", PoolerReport{}, WriteBlockerNone},
+		{"leader, postgres a primary", report(selfLeads, nil, primary, false), WriteBlockerNone},
+		// Starting or unknown postgres is a readiness question, judged elsewhere.
+		{"leader, postgres starting", report(selfLeads, nil, starting, false), WriteBlockerNone},
+		{"leader, postgres unknown", report(selfLeads, nil, unknown, false), WriteBlockerNone},
+
+		{"rule in its WAL, postgres a standby", report(selfLeads, nil, standby, false), WriteBlockerDemoted},
+		{"proposal in its WAL, postgres a standby", report(selfProposed, nil, standby, false), WriteBlockerDemoted},
+		{"demoted while a Promote runs", report(selfProposed, nil, standby, true), WriteBlockerDemoted},
+
+		{"told to lead, Promote running", report(otherLeads, toldToLead, standby, true), WriteBlockerPromoting},
+		{"told to lead, no Promote running", report(otherLeads, toldToLead, standby, false), WriteBlockerPromotionAbandoned},
+		{"re-promoted at a higher term", report(selfLeads, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, primary, true), WriteBlockerPromoting},
+		{"proposal in its WAL, Promote running", report(toldToLead, toldToLead, primary, true), WriteBlockerPromoting},
+		{"proposal in its WAL, no Promote running", report(toldToLead, toldToLead, primary, false), WriteBlockerPromotionAbandoned},
+		{"older poolers count PROMOTING as running", report(otherLeads, toldToLead, promoting, false), WriteBlockerPromoting},
+		{"decided in its WAL", report(&clustermetadatapb.RulePosition{Decision: rule(6, self)}, &clustermetadatapb.RulePosition{Decision: rule(6, self)}, primary, false), WriteBlockerNone},
+
+		{"never told it leads, postgres a standby", report(otherLeads, nil, standby, false), WriteBlockerInRecovery},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, LeaderPromotionPhase(tc.r))
+			assert.Equal(t, tc.want, LeaderWriteBlocker(tc.r))
 		})
 	}
 
-	t.Run("older poolers count PROMOTING as running", func(t *testing.T) {
-		r := report(oldRule, toldToLead, false)
-		r.Availability.Facts.PostgresStatus = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
-		assert.Equal(t, PromotionRunning, LeaderPromotionPhase(r))
+	t.Run("a leader recruited by a coordinator is in recovery, not demoted", func(t *testing.T) {
+		// Recruiting the leader makes its postgres a standby while a coordinator
+		// replaces it.
+		r := report(selfLeads, nil, standby, false)
+		r.Consensus.TermRevocation = &clustermetadatapb.TermRevocation{
+			RevokedBelowTerm: 6,
+			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
+		}
+		assert.Equal(t, WriteBlockerInRecovery, LeaderWriteBlocker(r))
 	})
 }

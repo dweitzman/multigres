@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/multigres/multigres/go/common/ha"
 	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
@@ -533,6 +534,48 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 			"a leader whose postgres is in recovery is not a healthy primary")
 		require.Equal(t, types.ScopeShard, problems[0].Scope)
 		require.Equal(t, leaderID, problems[0].PoolerID)
+	})
+
+	// setLeaderDemoted gives the leader a rule naming itself in its WAL while its
+	// postgres is a standby: it promoted, then was demoted.
+	setLeaderDemoted := func(sa *snapshot.Shard) {
+		h := sa.IntendedLeaderHealth()
+		h.ConsensusStatus = &clustermetadatapb.ConsensusStatus{
+			Id: leaderID,
+			CurrentPosition: &clustermetadatapb.PoolerPosition{
+				Position: proto.Clone(sa.HighestIntendedRule().Position()).(*clustermetadatapb.RulePosition),
+			},
+		}
+		setLeaderPGStandby(sa)
+	}
+
+	t.Run("verifies a demoted leader before replacing it", func(t *testing.T) {
+		sa := deadLeaderShard(func(sa *snapshot.Shard) {
+			setLeaderLive(sa, true)
+			setLeaderPGReady(sa, true)
+			setLeaderDemoted(sa)
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Len(t, problems, 1)
+		require.Equal(t, types.ProblemLeaderUnhealthy, problems[0].Code)
+		require.Contains(t, problems[0].Description, ha.WriteBlockerDemoted.String())
+		require.False(t, problems[0].SkipPreRecheckRefresh, "a demotion is a cause; a fresh report may show it promoted again")
+	})
+
+	t.Run("does not convict a demoted leader from a stale report", func(t *testing.T) {
+		sa := deadLeaderShard(func(sa *snapshot.Shard) {
+			setLeaderLive(sa, false)
+			setLeaderDemoted(sa)
+			connectReplica(sa)
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		for _, p := range problems {
+			require.False(t, p.Code.IsFailoverProblem(), "followers streaming from the leader outweigh its stale report: %s", p.Code)
+		}
 	})
 
 	t.Run("fails over an in-recovery leader even within the anti-flap window", func(t *testing.T) {
@@ -1229,7 +1272,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, problems, 1)
 		require.Equal(t, types.ProblemLeaderUnhealthy, problems[0].Code)
-		require.Contains(t, problems[0].Description, "promotion stopped before finishing")
+		require.Contains(t, problems[0].Description, ha.WriteBlockerPromotionAbandoned.String())
 	})
 
 	t.Run("does not suppress a promotion that has outlasted the grace window", func(t *testing.T) {

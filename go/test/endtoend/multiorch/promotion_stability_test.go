@@ -374,7 +374,7 @@ func TestPromotionFailedAfterPgPromoteIsReplaced(t *testing.T) {
 				continue
 			}
 			report := ha.PoolerReport{Consensus: resp.GetConsensusStatus(), Availability: resp.GetAvailabilityStatus()}
-			if ha.LeaderPromotionPhase(report) == ha.PromotionAbandoned {
+			if ha.LeaderWriteBlocker(report) == ha.WriteBlockerPromotionAbandoned {
 				abandoned = inst
 				rule := commonconsensus.HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{resp.GetConsensusStatus()})
 				abandonedTerm = commonconsensus.PossiblyUndecidedRule(rule).GetRuleNumber().GetCoordinatorTerm()

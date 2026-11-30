@@ -59,8 +59,9 @@ const (
 	//   - LeaderResigned: the leader voluntarily signalled it should step down.
 	//     First-hand; act immediately.
 	//   - LeaderUnhealthy: the leader is observed live but reports its own postgres
-	//     dead/unresponsive. First-hand about itself, so no quorum corroboration is
-	//     required.
+	//     dead/unresponsive, or not acting as primary (demoted, a promotion that
+	//     stopped, or in recovery). First-hand about itself, so no quorum
+	//     corroboration is required, but verified with a fresh report first.
 	//   - LeaderUnreachableByCohort: observer-derived — a durability-sufficient set
 	//     of the cohort no longer reaches the leader, so it cannot maintain quorum.
 	//     Quorum-gated precisely because we are inferring rather than being told.
