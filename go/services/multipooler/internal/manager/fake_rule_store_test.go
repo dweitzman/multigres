@@ -62,6 +62,11 @@ func (noopSyncStandbyManager) NeedsApply(_ context.Context, _ commonconsensus.Po
 // the sequence is exhausted. This is useful for simulating a position that
 // changes between calls (e.g., Recruit's sanity check vs. post-stop check).
 type fakeRuleStore struct {
+	// observeHook, if set, runs in ObservePosition after the position is read
+	// and before it is returned: a test can change state between a report's
+	// reads.
+	observeHook func()
+
 	mu                 sync.Mutex
 	pos                *clustermetadatapb.PoolerPosition
 	posSequence        []*clustermetadatapb.PoolerPosition
@@ -87,7 +92,15 @@ func (f *fakeRuleStore) observePositionCallCount() int {
 	return f.observeCalls
 }
 
-func (f *fakeRuleStore) ObservePosition(_ context.Context) (*clustermetadatapb.PoolerPosition, error) {
+func (f *fakeRuleStore) ObservePosition(ctx context.Context) (*clustermetadatapb.PoolerPosition, error) {
+	pos, err := f.observePosition(ctx)
+	if f.observeHook != nil {
+		f.observeHook()
+	}
+	return pos, err
+}
+
+func (f *fakeRuleStore) observePosition(_ context.Context) (*clustermetadatapb.PoolerPosition, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.observeCalls++

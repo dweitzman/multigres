@@ -560,7 +560,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, problems, 1)
 		require.Equal(t, types.ProblemLeaderUnhealthy, problems[0].Code)
-		require.Contains(t, problems[0].Description, ha.WriteBlockerDemoted.String())
+		require.Contains(t, problems[0].Description, ha.WriteBlockerPostgresStandby.String())
 		require.False(t, problems[0].SkipPreRecheckRefresh, "a demotion is a cause; a fresh report may show it promoted again")
 	})
 

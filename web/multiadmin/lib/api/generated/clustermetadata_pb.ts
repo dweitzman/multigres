@@ -2813,9 +2813,7 @@ export class AvailabilityFacts extends Message<AvailabilityFacts> {
    * Observed state of this pooler's postgres; the same value as
    * multipoolermanagerdata.Status.postgres_status in the same report. STARTING
    * and PROMOTING come from the pooler's own in-progress action; the rest from
-   * postgres. Read after the report's consensus position, so a rule naming this
-   * pooler alongside STANDBY means postgres was demoted after the rule was
-   * written. UNKNOWN when absent, including from older poolers.
+   * postgres. UNKNOWN when absent, including from older poolers.
    *
    * @generated from field: clustermetadata.PostgresStatus postgres_status = 1;
    */

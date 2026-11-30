@@ -278,8 +278,8 @@ const (
 //
 // Default: diagnosis is a non-functioning primary. We could either re-promote
 // or leave it to a coordinator. For now we do nothing here: this node's report
-// shows postgres a standby, which multiorch reads as a demoted leader and
-// replaces, possibly re-promoting this node at a higher term.
+// shows postgres a standby, so multiorch replaces it, possibly re-promoting
+// this node at a higher term.
 //
 // TODO(leader-led-leader-changes): promote here instead of waiting for a
 // coordinator (reuse Promote's promoteStandbyToPrimary). Embedding the leader

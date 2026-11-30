@@ -306,12 +306,11 @@ func (pm *MultipoolerManager) StandbyReplicationStatus(ctx context.Context) (*mu
 	return status, nil
 }
 
-// haReport reads what multiorch's HA decisions use, each read after the last:
-// the rule recorded by RPC together with whether Promote is running, then the
-// rule in the WAL, then postgres status. So a rule in the WAL naming this
-// pooler beside a standby postgres means postgres was demoted after it
-// promoted, and a recorded rule missing from the WAL with no Promote running
-// was abandoned: a successful Promote writes its rule before it ends.
+// haReport reads what multiorch's HA decisions use: the rule recorded by RPC
+// together with whether Promote is running, then the rule in the WAL, then
+// postgres status. The first two must stay in that order: a recorded rule
+// missing from the WAL with no Promote running was abandoned only because a
+// successful Promote writes its rule to the WAL before it ends.
 func (pm *MultipoolerManager) haReport(ctx context.Context) (*clustermetadatapb.ConsensusStatus, *clustermetadatapb.AvailabilityStatus) {
 	consensusStatus, promoteRunning := pm.consensusMgr.StatusForReport(ctx)
 	postgresStatus := pm.getServerStatus(ctx)

@@ -1225,7 +1225,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		assert.False(t, ha.LeaderLeaving(report(t, t.Context(), pm, primary)), "promoted")
 		assert.Equal(t, ha.WriteBlockerNone, ha.LeaderWriteBlocker(report(t, t.Context(), pm, primary)), "promoted")
 		// Control: once the rule is in its WAL, a standby postgres is a real demotion.
-		assert.Equal(t, ha.WriteBlockerDemoted, ha.LeaderWriteBlocker(report(t, t.Context(), pm, standby)), "demoted after promoting")
+		assert.Equal(t, ha.WriteBlockerPostgresStandby, ha.LeaderWriteBlocker(report(t, t.Context(), pm, standby)), "demoted after promoting")
 		assert.True(t, pm.consensusMgr.PrefersNotToLead(time.Now()), "elected again: the resignation still applies")
 	})
 
@@ -1244,6 +1244,53 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		assert.False(t, ha.LeaderLeaving(r))
 		assert.Equal(t, ha.WriteBlockerPromotionAbandoned, ha.LeaderWriteBlocker(r))
 	})
+}
+
+// TestHAReport_PromoteFinishingMidReportIsNotAbandoned finishes a Promote just
+// after haReport reads the WAL: the rule lands in the WAL, the recorded rule
+// becomes the decision, and Promote stops running. Because haReport reads the
+// recorded rule and promote_running before the WAL, it still sees the Promote
+// running; read the other way round, it would see a recorded rule missing from
+// the WAL with no Promote running, which multiorch reads as abandoned.
+func TestHAReport_PromoteFinishingMidReportIsNotAbandoned(t *testing.T) {
+	self := newLeaderAddress("test-pooler", "localhost", 5432)
+	other := newLeaderAddress("other-pooler", "other-host", 5432)
+	outgoing := ruleAtTermForLeader(other, 5)
+	promoted := ruleAtTermForLeader(self, 6)
+
+	m := mock.NewQueryService()
+	m.AddQueryPattern("SELECT pg_is_in_recovery", mock.MakeQueryResult([]string{"pg_is_in_recovery"}, [][]any{{"f"}}))
+	rules := &fakeRuleStore{pos: &clustermetadatapb.PoolerPosition{
+		Position: &clustermetadatapb.RulePosition{Decision: outgoing},
+		Lsn:      "0/3000000",
+	}}
+	pm, _ := setupManagerWithMockDB(t, m, rules)
+
+	lockCtx, err := pm.actionLock.Acquire(t.Context(), "test")
+	require.NoError(t, err)
+	defer pm.actionLock.Release(lockCtx)
+	// Promote has recorded the rule naming this pooler and is running.
+	require.NoError(t, pm.consensusMgr.RecordTermPrimary(lockCtx, &clustermetadatapb.ReplicationPrimary{
+		Position: &clustermetadatapb.RulePosition{Decision: outgoing, Proposal: promoted},
+		Primary:  self,
+	}))
+	endPromote := pm.consensusMgr.BeginPromote()
+
+	rules.observeHook = func() {
+		rules.observeHook = nil
+		rules.mu.Lock()
+		rules.pos = &clustermetadatapb.PoolerPosition{Position: &clustermetadatapb.RulePosition{Decision: promoted}, Lsn: "0/3000100"}
+		rules.mu.Unlock()
+		require.NoError(t, pm.consensusMgr.RecordTermPrimary(lockCtx, &clustermetadatapb.ReplicationPrimary{
+			Position: &clustermetadatapb.RulePosition{Decision: promoted},
+			Primary:  self,
+		}))
+		endPromote()
+	}
+
+	cs, av := pm.haReport(t.Context())
+	assert.Equal(t, ha.WriteBlockerPromoting, ha.LeaderWriteBlocker(ha.PoolerReport{Consensus: cs, Availability: av}),
+		"a Promote that finished between the reads must read as running, not abandoned")
 }
 
 // TestPromote_LogicalFailoverMetricGating verifies that

@@ -53,12 +53,10 @@ const (
 	// no Promote running, so the promotion will never finish. Not when postgres
 	// is a primary and the rule is proposed in its WAL: that waits on followers.
 	WriteBlockerPromotionAbandoned
-	// WriteBlockerDemoted: the pooler promoted, then its postgres became a
-	// standby.
-	WriteBlockerDemoted
-	// WriteBlockerInRecovery: postgres is a standby and the pooler doesn't
-	// know it leads, e.g. it never received Promote or a recruit revoked it.
-	WriteBlockerInRecovery
+	// WriteBlockerPostgresStandby: postgres is a standby and no promotion is
+	// under way, e.g. it was demoted after promoting, never received Promote, or
+	// a recruit revoked its leadership.
+	WriteBlockerPostgresStandby
 )
 
 // String describes the blocker in a few words, for logs and problem reports.
@@ -70,10 +68,8 @@ func (b WriteBlocker) String() string {
 		return "promotion still running"
 	case WriteBlockerPromotionAbandoned:
 		return "promotion stopped before finishing"
-	case WriteBlockerDemoted:
-		return "promoted, then postgres became a standby"
-	case WriteBlockerInRecovery:
-		return "postgres in recovery without being told to lead"
+	case WriteBlockerPostgresStandby:
+		return "postgres is a standby"
 	default:
 		return fmt.Sprintf("WriteBlocker(%d)", int(b))
 	}
@@ -82,9 +78,6 @@ func (b WriteBlocker) String() string {
 // LeaderWriteBlocker reports what keeps a pooler that multiorch considers
 // leader from accepting writes. It reads only the pooler's own report.
 func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
-	if postgresDemoted(r) {
-		return WriteBlockerDemoted
-	}
 	if told, proposed := becomingLeader(r); told || proposed {
 		running, reported := promoteRunning(r.Availability)
 		switch {
@@ -98,24 +91,9 @@ func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
 		// Older poolers don't say whether Promote runs: judge them as before.
 	}
 	if postgresIsStandby(r.Availability) {
-		return WriteBlockerInRecovery
+		return WriteBlockerPostgresStandby
 	}
 	return WriteBlockerNone
-}
-
-// postgresDemoted reports whether the rule in a pooler's own WAL names it
-// leader while its postgres is a standby. Only a primary can write that rule,
-// and the pooler reads it before its postgres status, so postgres was demoted
-// after promoting. Two cases don't count:
-//   - a rule recorded only by RPC (ReplicationPrimary): Promote records it
-//     before pg_promote runs;
-//   - a rule revoked by a recruit the pooler accepted: recruiting a leader
-//     makes it a standby, and a coordinator is replacing it.
-func postgresDemoted(r PoolerReport) bool {
-	wal := commonconsensus.WALTransition(r.Consensus)
-	return postgresIsStandby(r.Availability) &&
-		wal.RoleOf(r.Consensus.GetId()) == commonconsensus.ConsensusRoleLeader &&
-		!wal.IsRevokedBy(r.Consensus.GetTermRevocation())
 }
 
 // becomingLeader reports whether the pooler has a rule that starts its

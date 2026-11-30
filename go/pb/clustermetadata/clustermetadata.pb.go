@@ -3288,9 +3288,7 @@ type AvailabilityFacts struct {
 	// Observed state of this pooler's postgres; the same value as
 	// multipoolermanagerdata.Status.postgres_status in the same report. STARTING
 	// and PROMOTING come from the pooler's own in-progress action; the rest from
-	// postgres. Read after the report's consensus position, so a rule naming this
-	// pooler alongside STANDBY means postgres was demoted after the rule was
-	// written. UNKNOWN when absent, including from older poolers.
+	// postgres. UNKNOWN when absent, including from older poolers.
 	PostgresStatus PostgresStatus `protobuf:"varint,1,opt,name=postgres_status,json=postgresStatus,proto3,enum=clustermetadata.PostgresStatus" json:"postgres_status,omitempty"`
 	// Whether a Promote RPC was running on this pooler. Read together with the
 	// rule recorded by RPC (ConsensusStatus.replication_primary), before the rule

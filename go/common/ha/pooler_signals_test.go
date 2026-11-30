@@ -216,7 +216,7 @@ func TestLeaderLeaving(t *testing.T) {
 		p.Availability = &clustermetadatapb.AvailabilityStatus{
 			Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY},
 		}
-		require.Equal(t, WriteBlockerDemoted, LeaderWriteBlocker(*p))
+		require.Equal(t, WriteBlockerPostgresStandby, LeaderWriteBlocker(*p))
 		assert.False(t, LeaderLeaving(*p))
 	})
 }
@@ -282,9 +282,12 @@ func TestLeaderWriteBlocker(t *testing.T) {
 		{"leader, postgres starting", report(selfLeads, nil, starting, idle), WriteBlockerNone},
 		{"leader, postgres unknown", report(selfLeads, nil, unknown, idle), WriteBlockerNone},
 
-		{"rule in its WAL, postgres a standby", report(selfLeads, nil, standby, idle), WriteBlockerDemoted},
-		{"proposal in its WAL, postgres a standby", report(selfProposed, nil, standby, idle), WriteBlockerDemoted},
-		{"demoted while a Promote runs", report(selfProposed, nil, standby, running), WriteBlockerDemoted},
+		{"rule in its WAL, postgres a standby", report(selfLeads, nil, standby, idle), WriteBlockerPostgresStandby},
+		// Only a primary writes a proposal, so this Promote ended after pg_promote
+		// and postgres was then demoted; nothing will decide the proposal.
+		{"proposal in its WAL, no Promote running, postgres a standby", report(selfProposed, nil, standby, idle), WriteBlockerPromotionAbandoned},
+		// Held, bounded by the grace, like any running Promote.
+		{"proposal in its WAL, Promote running, postgres a standby", report(selfProposed, nil, standby, running), WriteBlockerPromoting},
 
 		{"told to lead, Promote running", report(otherLeads, toldToLead, standby, running), WriteBlockerPromoting},
 		{"told to lead, no Promote running", report(otherLeads, toldToLead, standby, idle), WriteBlockerPromotionAbandoned},
@@ -302,9 +305,9 @@ func TestLeaderWriteBlocker(t *testing.T) {
 		// promote_running, so they are judged as before the fact existed.
 		{"older pooler during pg_promote", report(otherLeads, toldToLead, promoting, nil), WriteBlockerPromoting},
 		{"older pooler after pg_promote, rule not yet written", report(otherLeads, toldToLead, primary, nil), WriteBlockerNone},
-		{"older pooler told to lead, postgres a standby", report(otherLeads, toldToLead, standby, nil), WriteBlockerInRecovery},
+		{"older pooler told to lead, postgres a standby", report(otherLeads, toldToLead, standby, nil), WriteBlockerPostgresStandby},
 
-		{"never told it leads, postgres a standby", report(otherLeads, nil, standby, idle), WriteBlockerInRecovery},
+		{"never told it leads, postgres a standby", report(otherLeads, nil, standby, idle), WriteBlockerPostgresStandby},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -312,7 +315,20 @@ func TestLeaderWriteBlocker(t *testing.T) {
 		})
 	}
 
-	t.Run("a leader recruited by a coordinator is in recovery, not demoted", func(t *testing.T) {
+	t.Run("the same leader re-promoted at a higher term", func(t *testing.T) {
+		// Recruited for term 6 (its term-5 rule revoked, postgres restarted as a
+		// standby), then told it leads again.
+		r := report(selfLeads, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, standby, running)
+		r.Consensus.TermRevocation = &clustermetadatapb.TermRevocation{
+			RevokedBelowTerm: 6,
+			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
+		}
+		assert.Equal(t, WriteBlockerPromoting, LeaderWriteBlocker(r), "Promote running")
+		r.Availability.Facts.PromoteRunning = idle
+		assert.Equal(t, WriteBlockerPromotionAbandoned, LeaderWriteBlocker(r), "Promote stopped")
+	})
+
+	t.Run("a leader recruited by a coordinator is a standby", func(t *testing.T) {
 		// Recruiting the leader makes its postgres a standby while a coordinator
 		// replaces it.
 		r := report(selfLeads, nil, standby, idle)
@@ -320,6 +336,6 @@ func TestLeaderWriteBlocker(t *testing.T) {
 			RevokedBelowTerm: 6,
 			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
 		}
-		assert.Equal(t, WriteBlockerInRecovery, LeaderWriteBlocker(r))
+		assert.Equal(t, WriteBlockerPostgresStandby, LeaderWriteBlocker(r))
 	})
 }
