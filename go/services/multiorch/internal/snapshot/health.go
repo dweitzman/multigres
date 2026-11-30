@@ -18,6 +18,7 @@ import (
 	"time"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/ha"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 )
@@ -86,4 +87,16 @@ func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intended
 		return false
 	}
 	return intendedRule.IsDecided()
+}
+
+// Report is the part of a pooler's health state that HA decisions read; pass
+// it to the go/common/ha interpretation functions.
+//
+// TODO: make this a method once PoolerHealthState is a plain Go struct, and
+// fill legacy facts here, at read time, so the stored report stays as sent.
+func Report(h *multiorchdatapb.PoolerHealthState) ha.PoolerReport {
+	return ha.PoolerReport{
+		Consensus:    h.GetConsensusStatus(),
+		Availability: h.GetAvailabilityStatus(),
+	}
 }

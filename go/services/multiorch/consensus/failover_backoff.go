@@ -21,6 +21,7 @@ import (
 	"github.com/multigres/multigres/go/common/ha"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // filterCohortIneligible splits a cohort into the members that may
@@ -28,7 +29,7 @@ import (
 // INELIGIBLE (see runFailover).
 func filterCohortIneligible(cohort []*multiorchdatapb.PoolerHealthState) (eligible []*multiorchdatapb.PoolerHealthState, ineligible []string) {
 	for _, p := range cohort {
-		if ha.CohortIneligible(p.GetAvailabilityStatus()) {
+		if ha.CohortIneligible(snapshot.Report(p)) {
 			ineligible = append(ineligible, p.GetMultipooler().GetId().GetName())
 			continue
 		}

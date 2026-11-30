@@ -24,6 +24,7 @@ import (
 	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // selectFittestLeader returns whichever candidate (already tied on WAL
@@ -91,6 +92,8 @@ func selectFittestLeader(candidates []*clustermetadatapb.ConsensusStatus, health
 func postgresReadyLess(healthByID map[string]*multiorchdatapb.PoolerHealthState) func(a, b *clustermetadatapb.ConsensusStatus) bool {
 	isReady := func(id *clustermetadatapb.ID) bool {
 		h := healthByID[topoclient.ClusterIDString(id)]
+		// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+		// decisions don't read Status.
 		return h.GetStatus().GetPostgresReady()
 	}
 	return func(a, b *clustermetadatapb.ConsensusStatus) bool {
@@ -112,10 +115,12 @@ func postgresReadyLess(healthByID map[string]*multiorchdatapb.PoolerHealthState)
 // as leader, not the quorum denominator.
 func poolerHealthStateLess(healthByID map[string]*multiorchdatapb.PoolerHealthState) func(a, b *clustermetadatapb.ConsensusStatus) bool {
 	prefersNot := func(cs *clustermetadatapb.ConsensusStatus) bool {
-		return ha.PrefersNotToLead(healthByID[topoclient.ClusterIDString(cs.GetId())].GetAvailabilityStatus())
+		return ha.PrefersNotToLead(snapshot.Report(healthByID[topoclient.ClusterIDString(cs.GetId())]))
 	}
 	failoverSlotsReady := func(cs *clustermetadatapb.ConsensusStatus) int32 {
 		h := healthByID[topoclient.ClusterIDString(cs.GetId())]
+		// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+		// decisions don't read Status.
 		return h.GetStatus().GetFailoverSlotsReady()
 	}
 	return func(a, b *clustermetadatapb.ConsensusStatus) bool {

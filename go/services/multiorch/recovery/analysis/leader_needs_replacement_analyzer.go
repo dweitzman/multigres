@@ -143,7 +143,7 @@ func intendedLeaderObservedLive(sa *snapshot.Shard) bool {
 // intendedLeaderLeaving reports whether the leader is leaving: it says so in its
 // report (see ha.LeaderLeaving), or it finished a graceful shutdown.
 func intendedLeaderLeaving(sa *snapshot.Shard, leaderID *clustermetadatapb.ID) bool {
-	return ha.LeaderLeaving(types.HAReport(sa.IntendedLeaderHealth())) || intendedLeaderShutdownTombstoned(sa, leaderID)
+	return ha.LeaderLeaving(snapshot.Report(sa.IntendedLeaderHealth())) || intendedLeaderShutdownTombstoned(sa, leaderID)
 }
 
 // intendedLeaderStatic reports whether the leader leads without consensus
@@ -170,6 +170,8 @@ func intendedLeaderShutdownTombstoned(sa *snapshot.Shard, leaderID *clustermetad
 
 // intendedLeaderPostgresReady reports the leader's last-snapshot pg_isready result.
 func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
+	// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+	// decisions don't read Status.
 	return sa.IntendedLeaderHealth().GetStatus().GetPostgresReady()
 }
 
@@ -190,13 +192,15 @@ func intendedLeaderServing(sa *snapshot.Shard) bool {
 	blocker := intendedLeaderWriteBlocker(sa)
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
 		intendedLeaderPostgresReady(sa) &&
-		!ha.LeaderLeaving(types.HAReport(sa.IntendedLeaderHealth())) &&
+		!ha.LeaderLeaving(snapshot.Report(sa.IntendedLeaderHealth())) &&
 		(blocker == ha.WriteBlockerNone || blocker == ha.WriteBlockerPromoting)
 }
 
 // intendedLeaderPostgresRunning reports whether the leader's last snapshot shows its
 // postgres process alive (may be true even when pg_isready fails, e.g. SIGSTOP).
 func intendedLeaderPostgresRunning(sa *snapshot.Shard) bool {
+	// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+	// decisions don't read Status.
 	return sa.IntendedLeaderHealth().GetStatus().GetPostgresRunning()
 }
 
@@ -212,7 +216,7 @@ func intendedLeaderLastPostgresReadyTime(sa *snapshot.Shard) time.Time {
 // intendedLeaderWriteBlocker reports what, by its last snapshot, keeps the leader
 // from accepting writes (see ha.LeaderWriteBlocker).
 func intendedLeaderWriteBlocker(sa *snapshot.Shard) ha.WriteBlocker {
-	return ha.LeaderWriteBlocker(types.HAReport(sa.IntendedLeaderHealth()))
+	return ha.LeaderWriteBlocker(snapshot.Report(sa.IntendedLeaderHealth()))
 }
 
 // writeBlockerVerdict judges what the live leader's own report says keeps it
@@ -222,6 +226,9 @@ func intendedLeaderWriteBlocker(sa *snapshot.Shard) ha.WriteBlocker {
 // including a Promote past the grace, is a reason to replace it. It returns
 // neither for no blocker, or for a Promote whose postgres isn't running, which
 // the postgres health checks judge.
+//
+// TODO: holding for a running Promote decides when to act, not what is wrong;
+// move it out of the analyzer when diagnosis is split from deciding to act.
 func writeBlockerVerdict(sa *snapshot.Shard) (holdForPromotion bool, replaceBecause string) {
 	switch blocker := intendedLeaderWriteBlocker(sa); blocker {
 	case ha.WriteBlockerNone:

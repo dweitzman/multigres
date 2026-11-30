@@ -36,7 +36,7 @@ type PoolerReport struct {
 // serve in the cohort, or (older poolers) it requested demotion. The leader
 // states this itself, so a fresher report can't refute it.
 func LeaderLeaving(r PoolerReport) bool {
-	return CohortIneligible(r.Availability) || legacyRequestedDemotion(r)
+	return CohortIneligible(r) || legacyRequestedDemotion(r)
 }
 
 // WriteBlocker is what, by a leader's own report, keeps it from accepting
@@ -167,13 +167,13 @@ func postgresIsStandby(av *clustermetadatapb.AvailabilityStatus) bool {
 // as a cohort member. UNKNOWN (including from poolers that don't publish the
 // field) and ELIGIBLE both return false. Eligibility is a current intent and
 // not term-gated; staleness comes from the freshness of the surrounding report.
-func CohortIneligible(av *clustermetadatapb.AvailabilityStatus) bool {
-	signal := av.GetCohortEligibilityStatus().GetSignal()
+func CohortIneligible(r PoolerReport) bool {
+	signal := r.Availability.GetCohortEligibilityStatus().GetSignal()
 	return signal == clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE
 }
 
 // PrefersNotToLead reports whether a pooler would rather another candidate lead.
 // It only orders otherwise-equal candidates; see LeadershipPreference.
-func PrefersNotToLead(av *clustermetadatapb.AvailabilityStatus) bool {
-	return av.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
+func PrefersNotToLead(r PoolerReport) bool {
+	return r.Availability.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
 }

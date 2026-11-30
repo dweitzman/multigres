@@ -58,6 +58,10 @@ func (r ConsensusRole) String() string {
 // Callers that only need a leader/non-leader answer compare against
 // ConsensusRoleLeader; keep follower and observer distinct otherwise, since
 // treating a non-cohort observer as a follower is a bug.
+//
+// TODO: once more tier-specific helpers are needed, select the rule by tier
+// and ask tier-free questions of it (e.g. a role-in-rule check over the
+// intended rule) instead of a helper per tier and question.
 func SelfIntendedRole(cs *clustermetadatapb.ConsensusStatus) ConsensusRole {
 	rule := PossiblyUndecidedRule(HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs}))
 	self := cs.GetId()

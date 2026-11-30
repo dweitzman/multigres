@@ -89,8 +89,8 @@ either side older.
 - **New signal:** multiorch treats the unset value as "no signal". Behavior
   improves once poolers report it.
 - **Moving a signal:** the pooler publishes it in both places. Where multiorch
-  stores incoming reports (`store/pooler.go`), it fills the new field from the
-  old one for older poolers, so the interpretation layer reads only the new
+  takes in reports from poolers, it fills the new field from the old one for older
+  poolers, so the interpretation layer reads only the new
   field. Drop the old one only once no supported pooler or multiorch version
   reads it.
 - **Retiring a signal:** stop reading it in multiorch first. Poolers stop

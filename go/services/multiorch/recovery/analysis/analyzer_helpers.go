@@ -53,6 +53,8 @@ func poolerID(p *multiorchdatapb.PoolerHealthState) *clustermetadatapb.ID {
 // recruitment eligibility (recruitable).
 func freshAndInitialized(p *multiorchdatapb.PoolerHealthState, now time.Time, freshness time.Duration) bool {
 	hs, ok := snapshot.HealthWithin(p, now, freshness)
+	// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+	// decisions don't read Status.
 	return ok && hs.GetStatus().GetIsInitialized()
 }
 
@@ -69,7 +71,7 @@ func recruitable(p *multiorchdatapb.PoolerHealthState, now time.Time, freshness 
 	}
 	hs, _ := snapshot.HealthWithin(p, now, freshness)
 	// Draining (graceful shutdown or an admin-stopped WAL receiver).
-	if ha.CohortIneligible(hs.GetAvailabilityStatus()) {
+	if ha.CohortIneligible(snapshot.Report(hs)) {
 		return false
 	}
 	// No cached position — e.g. a flapping pooler whose consensus status

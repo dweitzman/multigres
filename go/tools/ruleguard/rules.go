@@ -328,7 +328,7 @@ func disallowRoutingStateInOrch(m dsl.Matcher) {
 
 // disallowConsensusStateInGateway flags the multigateway consulting consensus
 // leadership. The gateway routes on writability (RoutingState) alone; consensus
-// state (the SelfIntendedRole / IsActiveLeader / NamesSelfAsLeader accessors over
+// state (the SelfIntendedRole / IsActiveLeader accessors over
 // a ConsensusStatus) is orch's domain and must not leak into routing decisions.
 // Mirror of disallowRoutingStateInOrch for the consensus axis. Test files are
 // excluded.
@@ -338,7 +338,6 @@ func disallowConsensusStateInGateway(m dsl.Matcher) {
 	m.Match(
 		`consensus.SelfIntendedRole($*_)`,
 		`consensus.IsActiveLeader($*_)`,
-		`consensus.NamesSelfAsLeader($*_)`,
 	).Where(
 		m.File().PkgPath.Matches(`services/multigateway`) &&
 			!m.File().Name.Matches(`_test\.go$`)).
