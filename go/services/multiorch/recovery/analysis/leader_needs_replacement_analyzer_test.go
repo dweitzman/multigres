@@ -1258,6 +1258,56 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 		require.Equal(t, types.ProblemLeaderPromotionInProgress, problems[0].Code)
 	})
 
+	t.Run("replaces a leader that is leaving even while it promotes", func(t *testing.T) {
+		sa := deadLeaderShard(func(sa *snapshot.Shard) {
+			setRuleCreatedNow(sa)
+			setLeaderLive(sa, true)
+			setLeaderPGRunning(sa, true)
+			setLeaderPromoting(sa)
+			sa.IntendedLeaderHealth().AvailabilityStatus.CohortEligibilityStatus = &clustermetadatapb.CohortEligibilityStatus{
+				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
+			}
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Len(t, problems, 1)
+		require.Equal(t, types.ProblemLeaderResigned, problems[0].Code, "leaving is conclusive; the promotion grace doesn't delay it")
+	})
+
+	t.Run("never replaces a static leader", func(t *testing.T) {
+		// A static leader leads without consensus (minigres); its own pooler
+		// promotes it if postgres is a standby.
+		sa := deadLeaderShard(func(sa *snapshot.Shard) {
+			setLeaderLive(sa, true)
+			setLeaderPGReady(sa, true)
+			setLeaderDemoted(sa)
+			sa.IntendedLeaderHealth().Multipooler.LeadershipMode = clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Empty(t, problems)
+	})
+
+	t.Run("replaces a primary whose Promote runs past the grace period", func(t *testing.T) {
+		// Promote bounds its own writes well inside the grace, so one still
+		// running past it is hung.
+		sa := deadLeaderShard(func(sa *snapshot.Shard) {
+			setLeaderLive(sa, true)
+			setLeaderPGRunning(sa, true)
+			setLeaderPGReady(sa, true)
+			setLeaderPostgresStatus(sa, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+			setLeaderToldToLead(sa, true)
+		})
+
+		problems, err := analyzer.Analyze(sa)
+		require.NoError(t, err)
+		require.Len(t, problems, 1)
+		require.Equal(t, types.ProblemLeaderUnhealthy, problems[0].Code)
+		require.Contains(t, problems[0].Description, "past the grace period")
+	})
+
 	t.Run("replaces a leader whose Promote stopped before pg_promote", func(t *testing.T) {
 		sa := deadLeaderShard(func(sa *snapshot.Shard) {
 			setRuleCreatedNow(sa)

@@ -1208,13 +1208,13 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 			// postgres is still a standby: the window that must not convict.
 			require.Equal(t, commonconsensus.ConsensusRoleLeader, commonconsensus.SelfConsensusRole(r.Consensus),
 				"precondition: the pooler already believes it leads")
-			assert.False(t, ha.LeaderNeedsReplacement(r), "before pg_promote")
+			assert.False(t, ha.LeaderLeaving(r), "before pg_promote")
 			assert.Equal(t, ha.WriteBlockerPromoting, ha.LeaderWriteBlocker(r), "before pg_promote")
 		}
 		rs.afterPromotionHook = func(ctx context.Context) {
 			sawAfter = true
 			r := report(t, ctx, pm, primary)
-			assert.False(t, ha.LeaderNeedsReplacement(r), "after pg_promote, before the rule write")
+			assert.False(t, ha.LeaderLeaving(r), "after pg_promote, before the rule write")
 			assert.Equal(t, ha.WriteBlockerPromoting, ha.LeaderWriteBlocker(r), "after pg_promote, before the rule write")
 		}
 
@@ -1222,7 +1222,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, sawBefore && sawAfter, "both promotion hooks should run")
 
-		assert.False(t, ha.LeaderNeedsReplacement(report(t, t.Context(), pm, primary)), "promoted")
+		assert.False(t, ha.LeaderLeaving(report(t, t.Context(), pm, primary)), "promoted")
 		assert.Equal(t, ha.WriteBlockerNone, ha.LeaderWriteBlocker(report(t, t.Context(), pm, primary)), "promoted")
 		// Control: once the rule is in its WAL, a standby postgres is a real demotion.
 		assert.Equal(t, ha.WriteBlockerDemoted, ha.LeaderWriteBlocker(report(t, t.Context(), pm, standby)), "demoted after promoting")
@@ -1241,7 +1241,7 @@ func TestPromote_ReportNeverReadsAsDemotedLeader(t *testing.T) {
 		// Not a demotion: multiorch sees an abandoned promotion and replaces it
 		// after a refresh.
 		r := report(t, t.Context(), pm, standby)
-		assert.False(t, ha.LeaderNeedsReplacement(r))
+		assert.False(t, ha.LeaderLeaving(r))
 		assert.Equal(t, ha.WriteBlockerPromotionAbandoned, ha.LeaderWriteBlocker(r))
 	})
 }

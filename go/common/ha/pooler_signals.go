@@ -26,36 +26,17 @@ import (
 // these questions rather than reading raw signals; see
 // docs/ha/pooler-signals.md.
 
-// PoolerReport is what HA decisions know about one pooler: its own report plus
-// how topology configures it.
+// PoolerReport is what HA decisions know about one pooler: its own report.
 type PoolerReport struct {
-	Consensus      *clustermetadatapb.ConsensusStatus
-	Availability   *clustermetadatapb.AvailabilityStatus
-	LeadershipMode clustermetadatapb.LeadershipMode
+	Consensus    *clustermetadatapb.ConsensusStatus
+	Availability *clustermetadatapb.AvailabilityStatus
 }
 
-// LeaderNeedsReplacement reports whether a leader's own report says it is
-// leaving: it is unwilling to serve in the cohort (CohortIneligible), or, from
-// older poolers, it requested demotion at its current term. The leader states
-// this itself, so a fresher report can't refute it.
-func LeaderNeedsReplacement(r PoolerReport) bool {
-	// A static leader leads without consensus, so there is no one to replace it.
-	if r.LeadershipMode == clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC {
-		return false
-	}
+// LeaderLeaving reports whether a leader says it is leaving: it is unwilling to
+// serve in the cohort, or (older poolers) it requested demotion. The leader
+// states this itself, so a fresher report can't refute it.
+func LeaderLeaving(r PoolerReport) bool {
 	return CohortIneligible(r.Availability) || legacyRequestedDemotion(r)
-}
-
-// legacyRequestedDemotion reports REQUESTING_DEMOTION at the pooler's current
-// term, which older poolers publish when they resign.
-func legacyRequestedDemotion(r PoolerReport) bool {
-	ls := r.Availability.GetLeadershipStatus()
-	if ls.GetSignal() != clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION {
-		return false
-	}
-	position := r.Consensus.GetCurrentPosition().GetPosition()
-	term := commonconsensus.PossiblyUndecidedRule(position).GetRuleNumber().GetCoordinatorTerm()
-	return ls.GetLeaderTerm() != 0 && ls.GetLeaderTerm() == term
 }
 
 // WriteBlocker is what, by a leader's own report, keeps it from accepting
@@ -116,7 +97,7 @@ func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
 		}
 		// Older poolers don't say whether Promote runs: judge them as before.
 	}
-	if PostgresIsStandby(r.Availability) {
+	if postgresIsStandby(r.Availability) {
 		return WriteBlockerInRecovery
 	}
 	return WriteBlockerNone
@@ -132,7 +113,7 @@ func LeaderWriteBlocker(r PoolerReport) WriteBlocker {
 //     makes it a standby, and a coordinator is replacing it.
 func postgresDemoted(r PoolerReport) bool {
 	walPosition := r.Consensus.GetCurrentPosition().GetPosition()
-	return PostgresIsStandby(r.Availability) &&
+	return postgresIsStandby(r.Availability) &&
 		commonconsensus.RuleNamesLeader(commonconsensus.PossiblyUndecidedRule(walPosition), r.Consensus.GetId()) &&
 		!commonconsensus.IsRuleRevoked(walPosition, r.Consensus.GetTermRevocation())
 }
@@ -165,10 +146,9 @@ func startsLeadership(rule, from *clustermetadatapb.ShardRule, self *clustermeta
 }
 
 // promoteRunning reports whether a Promote is running on the pooler, and
-// whether the pooler said either way. Older poolers report only PROMOTING,
-// during pg_promote.
+// whether the pooler said either way.
 func promoteRunning(av *clustermetadatapb.AvailabilityStatus) (running, reported bool) {
-	if PostgresIsPromoting(av) {
+	if legacyPromoting(av) {
 		return true, true
 	}
 	facts := av.GetFacts()
@@ -179,15 +159,8 @@ func postgresIsPrimary(av *clustermetadatapb.AvailabilityStatus) bool {
 	return av.GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
 }
 
-// PostgresIsStandby reports whether the pooler's postgres is running as a
-// standby (in recovery and accepting connections).
-func PostgresIsStandby(av *clustermetadatapb.AvailabilityStatus) bool {
+func postgresIsStandby(av *clustermetadatapb.AvailabilityStatus) bool {
 	return av.GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
-}
-
-// PostgresIsPromoting reports whether the pooler is promoting its postgres.
-func PostgresIsPromoting(av *clustermetadatapb.AvailabilityStatus) bool {
-	return av.GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
 }
 
 // CohortIneligible reports whether a pooler has said it is unwilling to serve

@@ -68,7 +68,7 @@ const (
 	//   - LeaderQuorumWritesStalled: the leader is reachable and claims healthy, but the
 	//     heartbeat's quorum-commit watermark isn't advancing — replicas can look
 	//     ahead on raw LSN regardless, since they replay WAL ahead of the
-	//     primary's own quorum ack. Covered by inPromotionGrace like the other
+	//     primary's own quorum ack. Covered by the promotion grace like the other
 	//     Leader* causes, plus its own dedicated exemption while the rule is
 	//     still undecided: fresh WAL streaming to a quorum-sufficient set of
 	//     followers (receiveLsnStillAdvancing) is treated as backlog-draining

@@ -140,10 +140,16 @@ func intendedLeaderObservedLive(sa *snapshot.Shard) bool {
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderLivenessFreshness)
 }
 
-// intendedLeaderNeedsReplacement reports whether the leader's own report says it
-// is leaving (see ha.LeaderNeedsReplacement).
-func intendedLeaderNeedsReplacement(sa *snapshot.Shard) bool {
-	return ha.LeaderNeedsReplacement(types.HAReport(sa.IntendedLeaderHealth()))
+// intendedLeaderLeaving reports whether the leader is leaving: it says so in its
+// report (see ha.LeaderLeaving), or it finished a graceful shutdown.
+func intendedLeaderLeaving(sa *snapshot.Shard, leaderID *clustermetadatapb.ID) bool {
+	return ha.LeaderLeaving(types.HAReport(sa.IntendedLeaderHealth())) || intendedLeaderShutdownTombstoned(sa, leaderID)
+}
+
+// intendedLeaderStatic reports whether the leader leads without consensus
+// (minigres), so there is no one to replace it with.
+func intendedLeaderStatic(sa *snapshot.Shard) bool {
+	return sa.IntendedLeaderHealth().GetMultipooler().GetLeadershipMode() == clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC
 }
 
 // intendedLeaderShutdownTombstoned reports whether the shard's leader has been observed in
@@ -170,9 +176,10 @@ func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
 // intendedLeaderServing reports whether the leader is a healthy, currently-serving
 // primary suitable to drive a leader-led change (cohort reconcile, replica
 // re-pointing): a recent observation (within the policy's leader-change
-// freshness), postgres accepting connections, not resigned, and nothing but a
-// running Promote keeping it from writes. This is the Q3 gate — not latency-sensitive, so requiring freshness merely defers a
-// non-urgent change when our view of the leader is stale.
+// freshness), postgres accepting connections, not leaving, and nothing but a
+// running Promote keeping it from writes. This is the Q3 gate: not
+// latency-sensitive, so requiring freshness merely defers a non-urgent change
+// when our view of the leader is stale.
 //
 // It does not check that the leader has installed the intended rule, so a leader
 // still being appointed passes; cohort changes are re-gated by
@@ -183,7 +190,7 @@ func intendedLeaderServing(sa *snapshot.Shard) bool {
 	blocker := intendedLeaderWriteBlocker(sa)
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
 		intendedLeaderPostgresReady(sa) &&
-		!intendedLeaderNeedsReplacement(sa) &&
+		!ha.LeaderLeaving(types.HAReport(sa.IntendedLeaderHealth())) &&
 		(blocker == ha.WriteBlockerNone || blocker == ha.WriteBlockerPromoting)
 }
 
@@ -208,17 +215,29 @@ func intendedLeaderWriteBlocker(sa *snapshot.Shard) ha.WriteBlocker {
 	return ha.LeaderWriteBlocker(types.HAReport(sa.IntendedLeaderHealth()))
 }
 
-// inPromotionGrace reports whether failover should be held off because the live
-// leader's Promote is still running. Postgres may be a standby until
-// pg_promote, and the rule waits on followers' acks after. Bounded by rule age,
-// so a Promote that hangs is still replaced.
-func inPromotionGrace(sa *snapshot.Shard) bool {
-	if !intendedLeaderObservedLive(sa) || !intendedLeaderPostgresRunning(sa) ||
-		intendedLeaderWriteBlocker(sa) != ha.WriteBlockerPromoting {
-		return false
+// writeBlockerVerdict judges what the live leader's own report says keeps it
+// from writes (see ha.LeaderWriteBlocker). While its Promote runs within
+// PromoteRunningGrace it holds off failover (postgres may be a standby until
+// pg_promote, and the rule waits on followers after). Any other blocker,
+// including a Promote past the grace, is a reason to replace it. It returns
+// neither for no blocker, or for a Promote whose postgres isn't running, which
+// the postgres health checks judge.
+func writeBlockerVerdict(sa *snapshot.Shard) (holdForPromotion bool, replaceBecause string) {
+	switch blocker := intendedLeaderWriteBlocker(sa); blocker {
+	case ha.WriteBlockerNone:
+		return false, ""
+	case ha.WriteBlockerPromoting:
+		if !intendedLeaderPostgresRunning(sa) {
+			return false, ""
+		}
+		ruleAge := sa.Now.Sub(sa.HighestIntendedRule().PossiblyUndecidedRule().GetCreationTime().AsTime())
+		if ruleAge < sa.AvailabilityPolicy.PromoteRunningGrace {
+			return true, ""
+		}
+		return false, fmt.Sprintf("Leader for shard %s can't accept writes: %s past the grace period", sa.ShardRef, blocker)
+	default:
+		return false, fmt.Sprintf("Leader for shard %s can't accept writes: %s", sa.ShardRef, blocker)
 	}
-	ruleAge := sa.Now.Sub(sa.HighestIntendedRule().PossiblyUndecidedRule().GetCreationTime().AsTime())
-	return ruleAge < sa.AvailabilityPolicy.PromoteRunningGrace
 }
 
 func (a *LeaderNeedsReplacementAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, error) {
@@ -248,15 +267,33 @@ func (a *LeaderNeedsReplacementAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Pr
 			fmt.Sprintf("Shard %s has cohort members but no designated leader", sa.ShardRef)), nil
 	}
 
-	// Suppress failover briefly while the leader is mid-promotion (see
-	// inPromotionGrace), reporting the write outage as an alert-only problem.
-	if inPromotionGrace(sa) {
-		return a.promotionInProgressProblem(sa, intendedLeaderID, intendedRule.GetCreationTime().AsTime()), nil
+	if intendedLeaderStatic(sa) {
+		return nil, nil
 	}
 
-	// Judge the leader: healthy, must-replace (with a cause), or inconclusive.
+	// The leader's own statement that it is leaving is conclusive, even while
+	// it is promoting.
+	if intendedLeaderLeaving(sa, intendedLeaderID) {
+		return a.emitFailover(sa, intendedLeaderID, policy, intendedCohort, types.ProblemLeaderResigned,
+			fmt.Sprintf("Leader for shard %s is stepping down", sa.ShardRef)), nil
+	}
+
+	// A live leader's report may say what keeps it from writes. Not conclusive:
+	// a fresh report may show the promotion retried or finished. Checked before
+	// the health verdicts below, which a standby passes (it answers pg_isready).
 	leaderLive := intendedLeaderObservedLive(sa)
-	cause, description, inconclusive := a.leaderReplacementCause(sa, intendedCohort, intendedLeaderID, leaderLive, policy)
+	if leaderLive {
+		hold, because := writeBlockerVerdict(sa)
+		if hold {
+			return a.promotionInProgressProblem(sa, intendedLeaderID, intendedRule.GetCreationTime().AsTime()), nil
+		}
+		if because != "" {
+			return a.emitFailover(sa, intendedLeaderID, policy, intendedCohort, types.ProblemLeaderUnhealthy, because), nil
+		}
+	}
+
+	// Judge the leader's health: healthy, must-replace (with a cause), or inconclusive.
+	cause, description, inconclusive := a.leaderHealthCause(sa, intendedCohort, intendedLeaderID, leaderLive, policy)
 
 	switch {
 	case inconclusive:
@@ -402,41 +439,18 @@ func (a *LeaderNeedsReplacementAnalyzer) promotionInProgressProblem(sa *snapshot
 	}}
 }
 
-// leaderReplacementCause returns one of three verdicts: healthy (cause=="",
+// leaderHealthCause returns one of three verdicts: healthy (cause=="",
 // inconclusive==false), replace (cause!=""), or inconclusive (cause=="",
 // inconclusive==true — can neither confirm healthy nor conclusively convict; the
 // caller must NOT treat it as healthy). The cause follows the first-hand vs
 // observer-derived principle (see the leader problem docs in the types package).
-func (a *LeaderNeedsReplacementAnalyzer) leaderReplacementCause(
+func (a *LeaderNeedsReplacementAnalyzer) leaderHealthCause(
 	sa *snapshot.Shard,
 	cohort []*clustermetadatapb.ID,
 	leaderID *clustermetadatapb.ID,
 	leaderLive bool,
 	policy commonconsensus.DurabilityPolicy,
 ) (cause types.ProblemCode, description string, inconclusive bool) {
-	// First-hand, authoritative intent to step down — act immediately, bypassing
-	// progress/liveness signals. intendedLeaderNeedsReplacement is the fast path (the leader's
-	// INELIGIBLE health broadcast); the SHUTDOWN tombstone is the
-	// durable fallback for when that ephemeral broadcast is lost.
-	// TODO: after a failed attempt, first-hand causes wait the same recruitment backoff
-	// as the rest; they could skip it (intent doesn't flap; multi-orch safety is the
-	// Recruit CAS), cutting the write outage.
-	if intendedLeaderNeedsReplacement(sa) || intendedLeaderShutdownTombstoned(sa, leaderID) {
-		return types.ProblemLeaderResigned,
-			fmt.Sprintf("Leader for shard %s is stepping down", sa.ShardRef), false
-	}
-
-	// A live leader whose own report says something keeps it from writes. These
-	// are first-hand causes, not proof: a fresh report may show the promotion
-	// retried or finished, so they are verified before acting. They come before
-	// both healthy verdicts below because a standby answers pg_isready
-	// continuously and would otherwise pass them forever.
-	if leaderLive {
-		if description := writeBlockerDescription(sa); description != "" {
-			return types.ProblemLeaderUnhealthy, description, false
-		}
-	}
-
 	// Healthy and serving as a postgres primary — but still check the
 	// quorum-commit backstop before calling it healthy.
 	if leaderLive && intendedLeaderPostgresReady(sa) {
@@ -484,27 +498,6 @@ func (a *LeaderNeedsReplacementAnalyzer) leaderReplacementCause(
 	// NEITHER — inconclusive, NOT healthy: we may simply not have looked long enough
 	// (a freshly (re)started orch, or followers mid-reconnect).
 	return "", "", true
-}
-
-// writeBlockerDescription describes what keeps a live leader from writes, or
-// returns "" if nothing in its report does (or its Promote is within grace,
-// which Analyze handles first).
-//
-// Only a standby counts as in recovery: STARTING or UNKNOWN during a restart
-// lose pg_isready, and the anti-flap timeout below handles them.
-func writeBlockerDescription(sa *snapshot.Shard) string {
-	blocker := intendedLeaderWriteBlocker(sa)
-	switch blocker {
-	case ha.WriteBlockerNone:
-		return ""
-	case ha.WriteBlockerPromoting:
-		if !ha.PostgresIsStandby(sa.IntendedLeaderHealth().GetAvailabilityStatus()) {
-			return ""
-		}
-		return fmt.Sprintf("Leader for shard %s can't accept writes: %s past the grace period, postgres a standby", sa.ShardRef, blocker)
-	default:
-		return fmt.Sprintf("Leader for shard %s can't accept writes: %s", sa.ShardRef, blocker)
-	}
 }
 
 // revocationSufficient reports whether a set of cohort members leaving the leader is

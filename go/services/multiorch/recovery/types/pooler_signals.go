@@ -23,8 +23,7 @@ import (
 // it to the go/common/ha interpretation functions.
 func HAReport(p *multiorchdatapb.PoolerHealthState) ha.PoolerReport {
 	return ha.PoolerReport{
-		Consensus:      p.GetConsensusStatus(),
-		Availability:   p.GetAvailabilityStatus(),
-		LeadershipMode: p.GetMultipooler().GetLeadershipMode(),
+		Consensus:    p.GetConsensusStatus(),
+		Availability: p.GetAvailabilityStatus(),
 	}
 }

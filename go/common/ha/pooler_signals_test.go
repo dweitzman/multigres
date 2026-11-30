@@ -115,20 +115,20 @@ func poolerWithLeaderTermViaProposal(t *testing.T, primaryTerm int64) *PoolerRep
 	}
 }
 
-func TestLeaderNeedsReplacement(t *testing.T) {
+func TestLeaderLeaving(t *testing.T) {
 	t.Run("empty report returns false", func(t *testing.T) {
-		assert.False(t, LeaderNeedsReplacement(PoolerReport{}))
+		assert.False(t, LeaderLeaving(PoolerReport{}))
 	})
 
 	t.Run("no AvailabilityStatus returns false", func(t *testing.T) {
 		p := poolerWithLeaderTerm(t, 5)
-		assert.False(t, LeaderNeedsReplacement(*p))
+		assert.False(t, LeaderLeaving(*p))
 	})
 
 	t.Run("AvailabilityStatus with no signals returns false", func(t *testing.T) {
 		p := poolerWithLeaderTerm(t, 5)
 		p.Availability = &clustermetadatapb.AvailabilityStatus{}
-		assert.False(t, LeaderNeedsReplacement(*p))
+		assert.False(t, LeaderLeaving(*p))
 	})
 
 	t.Run("legacy REQUESTING_DEMOTION with matching term returns true", func(t *testing.T) {
@@ -139,7 +139,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal:     clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION,
 			},
 		}
-		assert.True(t, LeaderNeedsReplacement(*p))
+		assert.True(t, LeaderLeaving(*p))
 	})
 
 	t.Run("legacy REQUESTING_DEMOTION with term matching an undecided proposal returns true", func(t *testing.T) {
@@ -154,7 +154,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal:     clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION,
 			},
 		}
-		assert.True(t, LeaderNeedsReplacement(*p))
+		assert.True(t, LeaderLeaving(*p))
 	})
 
 	t.Run("legacy REQUESTING_DEMOTION with stale term returns false", func(t *testing.T) {
@@ -166,7 +166,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal:     clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION,
 			},
 		}
-		assert.False(t, LeaderNeedsReplacement(*p))
+		assert.False(t, LeaderLeaving(*p))
 	})
 
 	t.Run("an unset leadership signal returns false even at matching term", func(t *testing.T) {
@@ -174,7 +174,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 		p.Availability = &clustermetadatapb.AvailabilityStatus{
 			LeadershipStatus: &clustermetadatapb.LeadershipStatus{LeaderTerm: 5},
 		}
-		assert.False(t, LeaderNeedsReplacement(*p))
+		assert.False(t, LeaderLeaving(*p))
 	})
 
 	t.Run("CohortEligibility INELIGIBLE returns true even without leadership signal", func(t *testing.T) {
@@ -187,7 +187,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
 			},
 		}
-		assert.True(t, LeaderNeedsReplacement(*p))
+		assert.True(t, LeaderLeaving(*p))
 	})
 
 	t.Run("CohortEligibility INELIGIBLE returns true regardless of term", func(t *testing.T) {
@@ -198,7 +198,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
 			},
 		}
-		assert.True(t, LeaderNeedsReplacement(*p))
+		assert.True(t, LeaderLeaving(*p))
 	})
 
 	t.Run("CohortEligibility ELIGIBLE returns false", func(t *testing.T) {
@@ -208,19 +208,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_ELIGIBLE,
 			},
 		}
-		assert.False(t, LeaderNeedsReplacement(*p))
-	})
-
-	t.Run("a static leader has no one to replace it", func(t *testing.T) {
-		p := poolerWithLeaderTerm(t, 5)
-		p.LeadershipMode = clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC
-		p.Availability = &clustermetadatapb.AvailabilityStatus{
-			Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY},
-			CohortEligibilityStatus: &clustermetadatapb.CohortEligibilityStatus{
-				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
-			},
-		}
-		assert.False(t, LeaderNeedsReplacement(*p))
+		assert.False(t, LeaderLeaving(*p))
 	})
 
 	t.Run("a demoted leader is a cause, not a resignation", func(t *testing.T) {
@@ -229,7 +217,7 @@ func TestLeaderNeedsReplacement(t *testing.T) {
 			Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY},
 		}
 		require.Equal(t, WriteBlockerDemoted, LeaderWriteBlocker(*p))
-		assert.False(t, LeaderNeedsReplacement(*p))
+		assert.False(t, LeaderLeaving(*p))
 	})
 }
 
