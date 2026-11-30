@@ -153,12 +153,16 @@ pgcatalog: ## Generate the builtin PostgreSQL catalog tables.
 
 ##@ Build
 
+# Test-only code compiled into debug and coverage builds, never into release
+# builds. faultinject lets end-to-end tests inject faults (go/common/faultinject).
+TEST_BUILD_TAGS := faultinject
+
 # Build Go binaries only (debug, with symbols)
 build: ## Build Go binaries (debug, with symbols).
 	mkdir -p $(BIN_DIR)
 	@for cmd in $(CMDS); do \
 		echo "Building $$cmd (debug)"; \
-		go build -o $(BIN_DIR)/$$cmd ./go/cmd/$$cmd; \
+		go build -tags "$(TEST_BUILD_TAGS)" -o $(BIN_DIR)/$$cmd ./go/cmd/$$cmd; \
 	done
 
 # Build Go binaries with coverage
@@ -166,7 +170,7 @@ build-coverage:
 	mkdir -p bin/cov/
 	@for cmd in $(CMDS); do \
 		echo "Building $$cmd (coverage)"; \
-		go build -cover -covermode=atomic -coverpkg=./... -o $(BIN_DIR)/cov/$$cmd ./go/cmd/$$cmd; \
+		go build -tags "$(TEST_BUILD_TAGS)" -cover -covermode=atomic -coverpkg=./... -o $(BIN_DIR)/cov/$$cmd ./go/cmd/$$cmd; \
 	done
 
 # Build Go binaries only (release, static, stripped)

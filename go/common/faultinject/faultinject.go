@@ -15,9 +15,12 @@
 // Package faultinject injects delays and errors at named points in the code,
 // so tests can hold the system at a fragile moment or stop it there.
 //
-// Faults are off unless configured. Today they come from the file named by
-// EnvFile, re-read whenever it changes, so a test can turn faults on after
-// the cluster is up. Engine.Set configures them programmatically.
+// Check injects nothing unless the binary is built with -tags faultinject
+// (make build and make build-coverage do; release builds don't), so production
+// binaries can't inject faults whatever their environment. In a tagged build,
+// faults come from the file named by EnvFile, re-read whenever it changes, so a
+// test can turn faults on after the cluster is up. Engine.Set configures them
+// programmatically.
 package faultinject
 
 import (
@@ -80,13 +83,6 @@ type Engine struct {
 	file     string
 	mu       sync.Mutex
 	fileStat string
-}
-
-var std = &Engine{file: os.Getenv(EnvFile)}
-
-// Check runs the fault configured for p, if any, on the process-wide engine.
-func Check(ctx context.Context, p Point) error {
-	return std.Check(ctx, p)
 }
 
 // Check waits and returns an error as configured for p. With no faults

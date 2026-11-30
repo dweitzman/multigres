@@ -1925,7 +1925,8 @@ func faultsFile(poolerDir string) string {
 
 // SetFaults replaces the faults injected into the named pooler, in faultinject's
 // file format. An empty spec clears them. The pooler picks the change up the next
-// time it reaches a fault point.
+// time it reaches a fault point. Needs binaries built with -tags faultinject, as
+// make build does.
 func (s *ShardSetup) SetFaults(t *testing.T, name, spec string) {
 	t.Helper()
 	inst := s.GetMultipoolerInstance(name)
