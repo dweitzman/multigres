@@ -61,8 +61,9 @@ type PoolerHealthState struct {
 	// (i.e. pg_isready passed). Never cleared on failure — callers must compare
 	// against time.Now() to detect staleness.
 	LastPostgresReadyTime *timestamppb.Timestamp `protobuf:"bytes,16,opt,name=last_postgres_ready_time,json=lastPostgresReadyTime,proto3" json:"last_postgres_ready_time,omitempty"`
-	// Availability status from the most recent StatusResponse: the pooler's
-	// cohort eligibility, leadership preference and suspected divergence.
+	// Availability status from the most recent StatusResponse: the pooler's facts
+	// and intent, which HA decisions read. Multiorch fills facts that older
+	// poolers report only in Status (see the store's legacy fill).
 	AvailabilityStatus *clustermetadata.AvailabilityStatus `protobuf:"bytes,17,opt,name=availability_status,json=availabilityStatus,proto3" json:"availability_status,omitempty"`
 	// Whether a ManagerHealthStream stream is currently active for this pooler.
 	StreamConnected bool `protobuf:"varint,20,opt,name=stream_connected,json=streamConnected,proto3" json:"stream_connected,omitempty"`

@@ -19,8 +19,8 @@ interpretation functions are pure, so a pooler could also run them itself later.
 
 Analyzers and other decision code ask the interpretation layer questions. They
 don't read raw signals. The interpretation functions take an `ha.PoolerReport`
-(the pooler's `ConsensusStatus`, `AvailabilityStatus` and leadership mode), so
-they can't depend on `Status`. Like the rest of `go/common/ha`, they must be
+(the pooler's `ConsensusStatus` and `AvailabilityStatus`), so they can't depend
+on `Status`. Like the rest of `go/common/ha`, they must be
 deterministic: no clock reads, goroutines or map-order dependence.
 
 ## AvailabilityStatus vs Status
@@ -44,22 +44,23 @@ deliberate:
 
 ## Which rule counts
 
-A pooler can know of a rule in three ways:
+A pooler's rule can be read two ways (`go/common/consensus`):
 
-| Rule     | Where                                                     | Meaning                                                                      |
-| -------- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Decided  | its WAL, as the decision                                  | The pooler recorded the rule as decided.                                     |
-| Proposed | its WAL, as a proposal                                    | The leader wrote it; it may still be discarded.                              |
-| Intended | recorded by RPC (`replication_primary`), ahead of its WAL | What the pooler was told. Promote records it before pg_promote, for example. |
+| Read     | Selector             | Meaning                                                                                                                         |
+| -------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| WAL      | `WALTransition`      | The rule in its own WAL: a decision, and maybe a proposal the leader wrote. Evidence.                                           |
+| Intended | `IntendedTransition` | The higher of its WAL rule and a rule it was told by RPC (`replication_primary`), which no WAL need hold yet. What it believes. |
 
-Decided and proposed rules are evidence. "Decided" is this pooler's own record:
-a proposal can reach quorum before any pooler records it as decided. An intended rule isn't evidence
-that anything happened. Judgments about who leads, and write safety, use
-evidence only; a told rule only shows what the pooler was told, for example
-that a promotion is under way. Convergence, such as choosing whom to follow,
-may act on intent. Helper names say which of these they read: `HighestIntendedRule` and
-`SelfIntendedRole` include the intended rule; `HighestDecidedRule` and
-`IsActiveLeader` don't.
+When the intended rule is ahead of the WAL rule, the pooler was told of a rule it
+hasn't written or received; Promote records its rule that way before pg_promote.
+"Decided" is this pooler's own record: a proposal can reach quorum before any
+pooler records it as decided.
+
+Judgments about who leads, and write safety, use the WAL rule only. The intended
+rule shows what the pooler was told, for example that a promotion is under way.
+Convergence, such as choosing whom to follow, may act on the intended rule.
+Helper names say which they read: `HighestIntendedRule` and `SelfIntendedRole`
+read the intended rule; `HighestDecidedRule` and `IsActiveLeader` don't.
 
 ## Read order
 
@@ -94,8 +95,8 @@ either side older.
   poolers, so the interpretation layer reads only the new
   field. Drop the old one only once no supported pooler or multiorch version
   reads it.
-- **Retiring a signal:** stop reading it in multiorch first. Poolers stop
-  publishing it in a later release.
+- **Retiring a signal:** stop reading it in every reader first (multiorch and
+  the multigres-operator). Poolers stop publishing it in a later release.
 
 `promote_running` is `optional`, so multiorch can tell "not running" from "not
 reported". Older poolers don't report it, and report PROMOTING only during
@@ -116,5 +117,6 @@ Fields and code that predate this layout, with their end states:
   postgres status are read only from older poolers. Code that exists only for
   older versions lives in a `legacy.go` in each package (or says so where it
   can't), to be deleted once no supported version needs it.
-- `ReplicationPrimary` is renamed `IntendedPrimary`, so the proto says it holds
-  the intended rule.
+- `ReplicationPrimary` holds only the rule told by RPC, so it should be renamed
+  to say so ("the primary this pooler was told to follow"), not "intended",
+  which means the higher of the WAL and told rules.

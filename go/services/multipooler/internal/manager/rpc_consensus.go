@@ -45,18 +45,17 @@ func (pm *MultipoolerManager) buildAvailabilityStatus(facts *clustermetadatapb.A
 		SuspectedDivergence:     pm.consensusMgr.SuspectedDivergence(),
 		Facts:                   facts,
 		Intent: &clustermetadatapb.AvailabilityIntent{
-			LeadershipPreference: pm.leadershipPreference(cohort),
+			LeadershipPreference: pm.leadershipPreference(),
 		},
 	}
 }
 
 // leadershipPreference is PREFER_NOT while a planned switchover is moving
-// leadership off this node, or while it won't be a cohort member at all (for
-// example during graceful shutdown). It is computed from current state each
-// time, so nothing needs clearing.
-func (pm *MultipoolerManager) leadershipPreference(cohort *clustermetadatapb.CohortEligibilityStatus) clustermetadatapb.LeadershipPreference {
-	if pm.consensusMgr.PrefersNotToLead(time.Now()) ||
-		cohort.GetSignal() == clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE {
+// leadership off this node. It is computed from current state each time, so
+// nothing needs clearing. (A node leaving the cohort reports that separately,
+// as INELIGIBLE, which keeps it out of candidacy altogether.)
+func (pm *MultipoolerManager) leadershipPreference() clustermetadatapb.LeadershipPreference {
+	if pm.consensusMgr.PrefersNotToLead(time.Now()) {
 		return clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
 	}
 	return clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED

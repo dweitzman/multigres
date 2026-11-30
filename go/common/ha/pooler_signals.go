@@ -34,7 +34,7 @@ type PoolerReport struct {
 
 // LeaderLeaving reports whether a leader says it is leaving: it is unwilling to
 // serve in the cohort, or (older poolers) it requested demotion. The leader
-// states this itself, so a fresher report can't refute it.
+// states this itself, so it is acted on without waiting for a fresher report.
 func LeaderLeaving(r PoolerReport) bool {
 	return CohortIneligible(r) || legacyRequestedDemotion(r)
 }

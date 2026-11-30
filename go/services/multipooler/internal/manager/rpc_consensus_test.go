@@ -1541,16 +1541,16 @@ func TestAvailabilityStatus(t *testing.T) {
 		assert.Equal(t, clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE, av.CohortEligibilityStatus.Signal)
 	})
 
-	t.Run("a cohort-ineligible pooler prefers not to lead", func(t *testing.T) {
+	t.Run("cohort eligibility and leadership preference are independent", func(t *testing.T) {
 		pm := newTestManager(t)
-		assert.Equal(t, clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED,
-			pm.buildAvailabilityStatus(nil).GetIntent().GetLeadershipPreference())
 		lockCtx, err := pm.actionLock.Acquire(t.Context(), "test")
 		require.NoError(t, err)
 		require.NoError(t, pm.consensusMgr.SetCohortEligibility(lockCtx, clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE))
 		pm.actionLock.Release(lockCtx)
-		assert.Equal(t, clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT,
-			pm.buildAvailabilityStatus(nil).GetIntent().GetLeadershipPreference(), "for example during graceful shutdown")
+		av := pm.buildAvailabilityStatus(nil)
+		assert.Equal(t, clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE, av.GetCohortEligibilityStatus().GetSignal())
+		assert.Equal(t, clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED, av.GetIntent().GetLeadershipPreference(),
+			"leaving the cohort already keeps it out of candidacy; the preference is only a switchover's")
 	})
 
 	t.Run("suspectedDivergence is published", func(t *testing.T) {
