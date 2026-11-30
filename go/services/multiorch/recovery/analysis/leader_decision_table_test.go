@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ import (
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
+	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 )
 
 var updateDecisions = flag.Bool("update-decisions", false, "rewrite testdata/leader_decisions.golden")
@@ -216,4 +218,49 @@ func TestLeaderDecisionTable(t *testing.T) {
 	want, err := os.ReadFile(path)
 	require.NoError(t, err, "run with -update-decisions to create it")
 	require.Equal(t, string(want), got, "leader decisions changed; review the diff, then rerun with -update-decisions")
+}
+
+// TestLeaderDecisionInvariants checks properties that must hold for every leader
+// state in the decision table, so a regression in a combination nobody wrote a
+// test for still fails.
+func TestLeaderDecisionInvariants(t *testing.T) {
+	analyzer := &LeaderNeedsReplacementAnalyzer{factory: newTestActionFactory()}
+	for _, c := range allLeaderCases() {
+		problems, err := analyzer.Analyze(buildLeaderCase(c))
+		require.NoError(t, err, "%s", c)
+		var failover *types.Problem
+		for i := range problems {
+			if problems[i].Code.IsFailoverProblem() {
+				failover = &problems[i]
+			}
+		}
+		holding := slices.ContainsFunc(problems, func(p types.Problem) bool {
+			return p.Code == types.ProblemLeaderPromotionInProgress
+		})
+
+		if c.leaving {
+			require.NotNil(t, failover, "a leaving leader is always replaced: %s", c)
+			require.Equal(t, types.ProblemLeaderResigned, failover.Code, "%s", c)
+			continue
+		}
+		healthyPrimary := c.live && c.postgres == "primary" && c.told == "none" &&
+			(c.wal == "self-decided" || c.wal == "own-change")
+		if healthyPrimary {
+			require.Nil(t, failover, "a live primary leading by its own WAL rule is never replaced: %s", c)
+		}
+		if holding {
+			require.True(t, c.live && c.ruleFresh, "the promotion hold needs a live leader and never outlasts the grace: %s", c)
+		}
+		if failover != nil && failover.Code != types.ProblemLeaderResigned {
+			require.False(t, failover.SkipPreRecheckRefresh, "only a leaving leader is replaced without a refresh: %s", c)
+		}
+		if failover != nil && c.promote == "unreported" {
+			require.NotContains(t, failover.Description, "promotion stopped before finishing",
+				"an older pooler never reports promote_running, so it can't be judged abandoned: %s", c)
+		}
+		if !c.live && failover != nil {
+			require.NotContains(t, failover.Description, "can't accept writes",
+				"a stale report can't convict the leader on what it says about itself: %s", c)
+		}
+	}
 }
