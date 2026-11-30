@@ -1918,9 +1918,6 @@ func (s *ShardSetup) GetMultipoolerID(name string) *clustermetadatapb.ID {
 	return makeMultipoolerID(inst.Multipooler.Cell, inst.Multipooler.Name)
 }
 
-// KillPostgres kills postgres using SIGKILL on a node (simulates hard database crash).
-// This sends SIGKILL directly to the postgres process without clean shutdown.
-// The multipooler stays running to report the unhealthy status to multiorch.
 // faultsFile is where a pooler reads its injected faults (see faultinject.EnvFile).
 func faultsFile(poolerDir string) string {
 	return filepath.Join(poolerDir, "faults")
@@ -1947,6 +1944,9 @@ func (s *ShardSetup) SetFaults(t *testing.T, name, spec string) {
 	require.NoError(t, os.Rename(tmp, path))
 }
 
+// KillPostgres kills postgres using SIGKILL on a node (simulates hard database crash).
+// This sends SIGKILL directly to the postgres process without clean shutdown.
+// The multipooler stays running to report the unhealthy status to multiorch.
 func (s *ShardSetup) KillPostgres(t *testing.T, name string) {
 	t.Helper()
 

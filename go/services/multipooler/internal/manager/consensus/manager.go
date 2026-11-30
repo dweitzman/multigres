@@ -266,7 +266,7 @@ type LeaderRecoveryAction int
 const (
 	// LeaderRecoveryActionNone means no action: either postgres's mode could
 	// not be read this tick (static leader), or a coordinator will re-elect
-	// (default; LeadershipStatus already reports this node isn't serving).
+	// (default; this node's report already shows postgres a standby).
 	LeaderRecoveryActionNone LeaderRecoveryAction = iota
 	// LeaderRecoveryActionSelfPromote means the caller should promote postgres
 	// itself: there is no coordinator to ask (static leader).
@@ -277,15 +277,14 @@ const (
 // out of recovery.
 //
 // Default: diagnosis is a non-functioning primary. We could either re-promote
-// or leave it to a coordinator. For now we do nothing here: LeadershipStatus
-// reports that this node isn't serving as leader, and multiorch re-elects, which
-// may re-promote this node at a higher term.
+// or leave it to a coordinator. For now we do nothing here: this node's report
+// shows postgres a standby, which multiorch reads as a demoted leader and
+// replaces, possibly re-promoting this node at a higher term.
 //
-// TODO(leader-led-leader-changes): promote here instead of resigning (reuse
-// Promote's promoteStandbyToPrimary), and disambiguate resign (we lost our
-// postgres) from promote (newly elected). Embedding the leader host/port in
-// the WAL rule would also let replicas reconcile without waiting for
-// SetPrimary.
+// TODO(leader-led-leader-changes): promote here instead of waiting for a
+// coordinator (reuse Promote's promoteStandbyToPrimary). Embedding the leader
+// host/port in the WAL rule would also let replicas reconcile without waiting
+// for SetPrimary.
 //
 // Static leader: there is no coordinator to resign to or be re-promoted by, so
 // the caller self-promotes — but only on an observed standby (mode ==
@@ -542,8 +541,7 @@ func (cm *ConsensusManager) GetReplicationPrimary() *clustermetadatapb.Replicati
 // re-promotion or a different leader) may have replaced the record, and we must
 // not stamp rewind_ready onto that newer term whose checkpoint hasn't completed.
 // Both checks happen under the lock so the decision is atomic. (Whether this
-// pooler currently holds non-resigned leadership is the caller's concern —
-// resignation state lives in the manager, not here.) No-op if no
+// pooler currently holds leadership is the caller's concern.) No-op if no
 // ReplicationPrimary has been recorded yet.
 // Unlike the other mutators, MarkSelfRewindReady does NOT assert the action
 // lock: the async post-promotion checkpoint goroutine (see promoteStandbyToPrimary)

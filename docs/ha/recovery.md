@@ -34,7 +34,8 @@ for why probe state and component health are deliberately separated.
 > [!NOTE]
 > Not yet documented: how a dead leader is detected — the heartbeat timeout on
 > the health stream, and the fast path for a leader whose postgres is in
-> recovery (`Status.postgres_status`).
+> recovery (`AvailabilityFacts.postgres_status`, interpreted by
+> `ha.LeaderWriteBlocker`).
 > The entry point is `AppointLeaderAction` → `Coordinator.AppointLeader`.
 
 ### 2. Cohort membership changes — a leader-led rule change
@@ -84,7 +85,7 @@ readiness/liveness probes. See
 for the boundary and its consequences.
 
 > [!NOTE]
-> Not yet documented: the concrete signaling types — `Status.postgres_status`
+> Not yet documented: the concrete signaling types — `AvailabilityFacts.postgres_status`
 > (a named leader in recovery triggers failover), `LeadershipPreference`
 > (PREFER_NOT: a tie-break when choosing the next leader) and
 > `CohortEligibilityStatus`. `LeadershipStatus` is deprecated.

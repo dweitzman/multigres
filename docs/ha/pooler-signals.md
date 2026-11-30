@@ -61,28 +61,10 @@ and `SelfConsensusRole` include the intended rule.
 
 ## Read order
 
-Some conclusions depend on the order in which the pooler reads its state when
-it builds a report. `Status()` reads:
-
-1. The rule recorded by RPC (`ConsensusStatus.replication_primary`) and
-   `facts.promote_running`, together.
-2. The rule in the pooler's WAL (`ConsensusStatus.current_position`).
-3. Postgres status.
-
-That order supports two conclusions:
-
-- **Demoted:** the WAL rule names the pooler leader, but postgres is a standby.
-  Only a primary can write that rule, so postgres was demoted after promoting.
-- **Abandoned promotion:** a rule making the pooler leader is recorded but
-  not in its WAL, or proposed but not decided in its WAL, and no Promote is
-  running. A successful Promote writes its rule to the WAL before it ends, so
-  this one never finished. One exception: if the rule is proposed in the WAL
-  and postgres is a primary, the rule is waiting on followers, and the
-  quorum-progress checks judge that. A leader's own rule changes, such as
-  adding a cohort member, keep its term and never count.
-
-A change to the order, or a new conclusion that depends on it, needs the same
-kind of argument.
+Some conclusions depend on the order in which a pooler reads its state for a
+report: `haReport` in the multipooler manager shows the order and what it
+guarantees. A change to the order, or a new conclusion that depends on it,
+needs the same kind of argument.
 
 ## Adding a signal
 
@@ -129,7 +111,8 @@ Fields and code that predate this layout, with their end states:
 - Decision code reads no `Status` field. Failover-slot readiness and postgres
   readiness become facts, moved as that code is touched.
 - `AvailabilityStatus.leadership_status` (REQUESTING_DEMOTION) and the PROMOTING
-  postgres status are read only from older poolers. Delete them, and the
-  pooler's `promotionInProgress`, once no supported version needs them.
+  postgres status are read only from older poolers. Code that exists only for
+  older versions lives in a `legacy.go` in each package (or says so where it
+  can't), to be deleted once no supported version needs it.
 - `ReplicationPrimary` is renamed `IntendedPrimary`, so the proto names its
   tier.

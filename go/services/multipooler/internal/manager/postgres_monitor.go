@@ -270,7 +270,7 @@ const (
 	// after the bootstrap restore. There is no coordinator to promote it, so the
 	// pooler promotes itself, taking the place of the coordinator's Promote.
 	remedialActionPromoteStaticLeader
-	// remedialActionMarkRewindReady means this pooler is the non-resigned leader,
+	// remedialActionMarkRewindReady means this pooler is the leader,
 	// postgres has checkpointed onto its current timeline (rewindSourceReady), but
 	// the published ReplicationPrimary has not yet advertised rewind_ready. Mark it
 	// and broadcast so a diverged follower's recovery (orch's gated pg_rewind) can

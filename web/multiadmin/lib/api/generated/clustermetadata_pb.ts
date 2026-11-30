@@ -335,9 +335,9 @@ proto3.util.setEnumType(RoutingRole, "clustermetadata.RoutingRole", [
  * Only published by nodes that are or were the consensus leader (leader_term != 0).
  * 0 (UNKNOWN) means the field was not intentionally set.
  *
- * No longer published by poolers: multiorch detects a
- * named leader whose postgres is in recovery from Status.postgres_status, and
- * reads this only from older poolers.
+ * No longer published by poolers: multiorch detects a named leader whose
+ * postgres is in recovery from AvailabilityFacts.postgres_status, and reads
+ * this only from older poolers.
  *
  * @generated from enum clustermetadata.LeadershipSignal
  */
