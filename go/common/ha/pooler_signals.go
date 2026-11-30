@@ -126,9 +126,6 @@ func startsLeadership(rule, from *clustermetadatapb.ShardRule, self *clustermeta
 // promoteRunning reports whether a Promote is running on the pooler, and
 // whether the pooler said either way.
 func promoteRunning(av *clustermetadatapb.AvailabilityStatus) (running, reported bool) {
-	if legacyPromoting(av) {
-		return true, true
-	}
 	facts := av.GetFacts()
 	return facts.GetPromoteRunning(), facts != nil && facts.PromoteRunning != nil
 }

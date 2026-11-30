@@ -910,7 +910,7 @@ func TestPromote(t *testing.T) {
 				assert.Equal(t, clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY, state.RoutingState.GetRole())
 				assert.Equal(t, int64(7), state.RoutingState.GetRule().GetCoordinatorTerm())
 
-				assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "a leader serving as primary doesn't request demotion")
+				assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "a leader serving as primary doesn't request demotion") //nolint:staticcheck // tests the legacy field
 
 				// ReplicationPrimary should advertise this pooler as the primary
 				// at the proposalLeader's host/port. Coordinators reading this
@@ -1057,7 +1057,7 @@ func TestPromote(t *testing.T) {
 			expectError:       true,
 			expectErrContains: "promote failed: could not write rule",
 			postCheck: func(t *testing.T, pm *MultipoolerManager, rs *fakeRuleStore) {
-				assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "postgres was promoted, so the node is serving")
+				assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "postgres was promoted, so the node is serving") //nolint:staticcheck // tests the legacy field
 			},
 		},
 		{
@@ -1516,7 +1516,7 @@ func TestAvailabilityStatus(t *testing.T) {
 		pm := newTestManager(t)
 		av := pm.buildAvailabilityStatus(nil)
 		require.NotNil(t, av)
-		assert.Nil(t, av.LeadershipStatus)
+		assert.Nil(t, av.LeadershipStatus) //nolint:staticcheck // tests the legacy field
 		require.NotNil(t, av.CohortEligibilityStatus)
 		assert.Equal(t, clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_ELIGIBLE, av.CohortEligibilityStatus.Signal)
 	})
@@ -1525,7 +1525,7 @@ func TestAvailabilityStatus(t *testing.T) {
 		pm := newTestManager(t)
 		av := pm.buildAvailabilityStatus(nil)
 		require.NotNil(t, av)
-		assert.Nil(t, av.LeadershipStatus)
+		assert.Nil(t, av.LeadershipStatus) //nolint:staticcheck // tests the legacy field
 		require.NotNil(t, av.CohortEligibilityStatus)
 	})
 
@@ -1780,7 +1780,7 @@ func TestResignLeadership_PrefersNotToLeadBeforeRestart(t *testing.T) {
 			require.NoError(t, m.ExpectationsWereMet())
 
 			assert.Equal(t, tt.wantRestart, pgctld.restartCalled, "whether postgres was restarted as a standby")
-			assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "LeadershipStatus is no longer published")
+			assert.Nil(t, pm.buildAvailabilityStatus(nil).GetLeadershipStatus(), "LeadershipStatus is no longer published") //nolint:staticcheck // tests the legacy field
 			assert.Equal(t, tt.wantStandby, pm.stateManager.postgresMode() == pgmode.InRecovery, "postgres recorded as a standby")
 
 			wantPreference := clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED

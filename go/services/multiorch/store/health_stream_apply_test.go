@@ -104,6 +104,41 @@ func TestApplyStatusFields_FillsLegacyPostgresStatusFact(t *testing.T) {
 		assert.Equal(t, primary, h.GetAvailabilityStatus().GetFacts().GetPostgresStatus())
 	})
 
+	t.Run("an older pooler's PROMOTING becomes promote_running", func(t *testing.T) {
+		h := &multiorchdatapb.PoolerHealthState{}
+		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
+			Status: &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING},
+		}, nil)
+		facts := h.GetAvailabilityStatus().GetFacts()
+		assert.Equal(t, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN, facts.GetPostgresStatus())
+		require.NotNil(t, facts.PromoteRunning)
+		assert.True(t, facts.GetPromoteRunning())
+	})
+
+	t.Run("a PROMOTING fact (before promote_running existed) becomes promote_running", func(t *testing.T) {
+		h := &multiorchdatapb.PoolerHealthState{}
+		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
+			Status: &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING},
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{
+				Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING},
+			},
+		}, nil)
+		assert.Equal(t, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN, h.GetAvailabilityStatus().GetFacts().GetPostgresStatus())
+		assert.True(t, h.GetAvailabilityStatus().GetFacts().GetPromoteRunning())
+	})
+
+	t.Run("a current pooler's facts win over Status's PROMOTING", func(t *testing.T) {
+		h := &multiorchdatapb.PoolerHealthState{}
+		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{
+			Status: &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING},
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{
+				Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: standby, PromoteRunning: new(true)},
+			},
+		}, nil)
+		assert.Equal(t, standby, h.GetAvailabilityStatus().GetFacts().GetPostgresStatus())
+		assert.True(t, h.GetAvailabilityStatus().GetFacts().GetPromoteRunning())
+	})
+
 	t.Run("unknown status leaves AvailabilityStatus absent", func(t *testing.T) {
 		h := &multiorchdatapb.PoolerHealthState{}
 		applyStatusFields(h, &multipoolermanagerdatapb.StatusResponse{

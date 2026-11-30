@@ -3190,6 +3190,8 @@ func (x *LeadershipStatus) GetSignal() LeadershipSignal {
 type AvailabilityStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// No longer published; see LeadershipSignal. Read only from older poolers.
+	//
+	// Deprecated: Marked as deprecated in clustermetadata.proto.
 	LeadershipStatus *LeadershipStatus `protobuf:"bytes,1,opt,name=leadership_status,json=leadershipStatus,proto3" json:"leadership_status,omitempty"`
 	// cohort_eligibility_status is a declared intent: whether the pooler is
 	// willing to serve as a cohort member. It is published by every pooler
@@ -3245,6 +3247,7 @@ func (*AvailabilityStatus) Descriptor() ([]byte, []int) {
 	return file_clustermetadata_proto_rawDescGZIP(), []int{31}
 }
 
+// Deprecated: Marked as deprecated in clustermetadata.proto.
 func (x *AvailabilityStatus) GetLeadershipStatus() *LeadershipStatus {
 	if x != nil {
 		return x.LeadershipStatus
@@ -3285,10 +3288,10 @@ func (x *AvailabilityStatus) GetIntent() *AvailabilityIntent {
 // coordinator decides what they imply. They may be stale or best-effort.
 type AvailabilityFacts struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Observed state of this pooler's postgres; the same value as
-	// multipoolermanagerdata.Status.postgres_status in the same report. STARTING
-	// and PROMOTING come from the pooler's own in-progress action; the rest from
-	// postgres. UNKNOWN when absent, including from older poolers.
+	// Observed state of this pooler's postgres: STARTING while the pooler starts
+	// it, otherwise PRIMARY or STANDBY as postgres reports, UNKNOWN when it can't
+	// tell or from older poolers. Never PROMOTING: promote_running reports
+	// promotions (Status.postgres_status still says PROMOTING for older readers).
 	PostgresStatus PostgresStatus `protobuf:"varint,1,opt,name=postgres_status,json=postgresStatus,proto3,enum=clustermetadata.PostgresStatus" json:"postgres_status,omitempty"`
 	// Whether a Promote RPC was running on this pooler. Read together with the
 	// rule recorded by RPC (ConsensusStatus.replication_primary), before the rule
@@ -3296,7 +3299,8 @@ type AvailabilityFacts struct {
 	// so a recorded rule naming this pooler that the WAL lacks, with no Promote
 	// running, was abandoned. Unset from older poolers, which report only
 	// PROMOTING, and only during pg_promote: multiorch must not read unset as
-	// "not running".
+	// "not running". If poolers ever retry promotions themselves, it must stay
+	// set across the retries: it means "still working on that promotion".
 	PromoteRunning *bool `protobuf:"varint,2,opt,name=promote_running,json=promoteRunning,proto3,oneof" json:"promote_running,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
@@ -3616,9 +3620,9 @@ const file_clustermetadata_proto_rawDesc = "" +
 	"\x10LeadershipStatus\x12\x1f\n" +
 	"\vleader_term\x18\x01 \x01(\x03R\n" +
 	"leaderTerm\x129\n" +
-	"\x06signal\x18\x02 \x01(\x0e2!.clustermetadata.LeadershipSignalR\x06signal\"\xf4\x02\n" +
-	"\x12AvailabilityStatus\x12N\n" +
-	"\x11leadership_status\x18\x01 \x01(\v2!.clustermetadata.LeadershipStatusR\x10leadershipStatus\x12d\n" +
+	"\x06signal\x18\x02 \x01(\x0e2!.clustermetadata.LeadershipSignalR\x06signal\"\xf8\x02\n" +
+	"\x12AvailabilityStatus\x12R\n" +
+	"\x11leadership_status\x18\x01 \x01(\v2!.clustermetadata.LeadershipStatusB\x02\x18\x01R\x10leadershipStatus\x12d\n" +
 	"\x19cohort_eligibility_status\x18\x02 \x01(\v2(.clustermetadata.CohortEligibilityStatusR\x17cohortEligibilityStatus\x121\n" +
 	"\x14suspected_divergence\x18\x03 \x01(\bR\x13suspectedDivergence\x128\n" +
 	"\x05facts\x18\x04 \x01(\v2\".clustermetadata.AvailabilityFactsR\x05facts\x12;\n" +

@@ -20,21 +20,17 @@ import (
 )
 
 // This file reads signals only older poolers publish. Delete it once no
-// supported pooler predates AvailabilityFacts.promote_running.
+// supported pooler predates AvailabilityFacts.promote_running. (Older poolers'
+// PROMOTING status is mapped to promote_running where multiorch takes in
+// reports.)
 
 // legacyRequestedDemotion reports REQUESTING_DEMOTION at the pooler's current
 // term, which older poolers publish when they resign.
 func legacyRequestedDemotion(r PoolerReport) bool {
-	ls := r.Availability.GetLeadershipStatus()
+	ls := r.Availability.GetLeadershipStatus() //nolint:staticcheck // older poolers publish it
 	if ls.GetSignal() != clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION {
 		return false
 	}
 	term := commonconsensus.WALTransition(r.Consensus).PossiblyUndecidedRule().GetRuleNumber().GetCoordinatorTerm()
 	return ls.GetLeaderTerm() != 0 && ls.GetLeaderTerm() == term
-}
-
-// legacyPromoting reports PROMOTING, which older poolers publish only while
-// pg_promote runs instead of reporting promote_running.
-func legacyPromoting(av *clustermetadatapb.AvailabilityStatus) bool {
-	return av.GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
 }

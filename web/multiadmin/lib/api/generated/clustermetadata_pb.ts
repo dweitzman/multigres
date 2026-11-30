@@ -2725,7 +2725,8 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
   /**
    * No longer published; see LeadershipSignal. Read only from older poolers.
    *
-   * @generated from field: clustermetadata.LeadershipStatus leadership_status = 1;
+   * @generated from field: clustermetadata.LeadershipStatus leadership_status = 1 [deprecated = true];
+   * @deprecated
    */
   leadershipStatus?: LeadershipStatus;
 
@@ -2810,10 +2811,10 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
  */
 export class AvailabilityFacts extends Message<AvailabilityFacts> {
   /**
-   * Observed state of this pooler's postgres; the same value as
-   * multipoolermanagerdata.Status.postgres_status in the same report. STARTING
-   * and PROMOTING come from the pooler's own in-progress action; the rest from
-   * postgres. UNKNOWN when absent, including from older poolers.
+   * Observed state of this pooler's postgres: STARTING while the pooler starts
+   * it, otherwise PRIMARY or STANDBY as postgres reports, UNKNOWN when it can't
+   * tell or from older poolers. Never PROMOTING: promote_running reports
+   * promotions (Status.postgres_status still says PROMOTING for older readers).
    *
    * @generated from field: clustermetadata.PostgresStatus postgres_status = 1;
    */
@@ -2826,7 +2827,8 @@ export class AvailabilityFacts extends Message<AvailabilityFacts> {
    * so a recorded rule naming this pooler that the WAL lacks, with no Promote
    * running, was abandoned. Unset from older poolers, which report only
    * PROMOTING, and only during pg_promote: multiorch must not read unset as
-   * "not running".
+   * "not running". If poolers ever retry promotions themselves, it must stay
+   * set across the retries: it means "still working on that promotion".
    *
    * @generated from field: optional bool promote_running = 2;
    */

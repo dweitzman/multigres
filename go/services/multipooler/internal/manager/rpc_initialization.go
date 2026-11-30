@@ -154,14 +154,12 @@ func (pm *MultipoolerManager) isPostgresReady(ctx context.Context) bool {
 	return statusResp.Status == pgctldpb.ServerStatus_RUNNING && statusResp.Ready
 }
 
-// getServerStatus returns the observed state of the PostgreSQL server process.
-// Priority: STARTING (action lock) > PROMOTING (in-flight pg_promote) > PRIMARY/STANDBY (pg_is_in_recovery).
-func (pm *MultipoolerManager) getServerStatus(ctx context.Context) clustermetadatapb.PostgresStatus {
+// observedPostgresStatus returns the observed state of the PostgreSQL server
+// process: STARTING while the pooler starts it, otherwise PRIMARY or STANDBY
+// from pg_is_in_recovery, or UNKNOWN if postgres can't be asked.
+func (pm *MultipoolerManager) observedPostgresStatus(ctx context.Context) clustermetadatapb.PostgresStatus {
 	if action, _ := pm.actionLock.ActiveAction(); action == multipoolermanagerdatapb.PostgresAction_POSTGRES_ACTION_STARTING {
 		return clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STARTING
-	}
-	if pm.promotionInProgress.Load() {
-		return clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
 	}
 	pgMode, err := pm.postgresMode(ctx)
 	if err != nil {
@@ -171,6 +169,16 @@ func (pm *MultipoolerManager) getServerStatus(ctx context.Context) clustermetada
 		return clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
 	}
 	return clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
+}
+
+// legacyPostgresStatus is the status.postgres_status older multiorch and the
+// operator read: observed, but PROMOTING while pg_promote runs. Delete with
+// promotionInProgress.
+func (pm *MultipoolerManager) legacyPostgresStatus(observed clustermetadatapb.PostgresStatus) clustermetadatapb.PostgresStatus {
+	if pm.promotionInProgress.Load() {
+		return clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
+	}
+	return observed
 }
 
 // getWALPosition returns the current WAL position and any error encountered

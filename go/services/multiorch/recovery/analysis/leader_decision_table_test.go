@@ -40,17 +40,17 @@ var updateDecisions = flag.Bool("update-decisions", false, "rewrite testdata/lea
 // covers. Each field is one dimension.
 type leaderCase struct {
 	live      bool   // multiorch holds a fresh observation of the leader
-	postgres  string // primary, standby, unknown, promoting (legacy PROMOTING)
+	postgres  string // primary, standby, unknown
 	wal       string // the leader's WAL rule: none, self-decided, self-proposed, own-change, other
 	told      string // a rule told by RPC: none, or self-ahead (Promote's rule for term 6)
-	promote   string // promote_running: running, idle, unreported
+	promote   string // promote_running: running, idle, unreported (older pooler), legacy-promoting (older pooler reporting PROMOTING)
 	leaving   bool   // the leader reports itself cohort-ineligible
 	ruleFresh bool   // the shard's rule is younger than the promotion grace
 	streaming bool   // both followers stream from the leader
 }
 
 func (c leaderCase) String() string {
-	return fmt.Sprintf("live=%-5t pg=%-9s wal=%-13s told=%-9s promote=%-10s leaving=%-5t fresh=%-5t streaming=%-5t",
+	return fmt.Sprintf("live=%-5t pg=%-9s wal=%-13s told=%-9s promote=%-16s leaving=%-5t fresh=%-5t streaming=%-5t",
 		c.live, c.postgres, c.wal, c.told, c.promote, c.leaving, c.ruleFresh, c.streaming)
 }
 
@@ -64,10 +64,10 @@ func allLeaderCases(includeLeaving bool) []leaderCase {
 	}
 	var cases []leaderCase
 	for _, live := range []bool{true, false} {
-		for _, pg := range []string{"primary", "standby", "unknown", "promoting"} {
+		for _, pg := range []string{"primary", "standby", "unknown"} {
 			for _, wal := range []string{"none", "self-decided", "self-proposed", "own-change", "other"} {
 				for _, told := range []string{"none", "self-ahead"} {
-					for _, promote := range []string{"running", "idle", "unreported"} {
+					for _, promote := range []string{"running", "idle", "unreported", "legacy-promoting"} {
 						for _, leaving := range leavingValues {
 							for _, fresh := range []bool{true, false} {
 								for _, streaming := range []bool{false, true} {
@@ -257,7 +257,7 @@ func TestLeaderDecisionInvariants(t *testing.T) {
 			require.Equal(t, types.ProblemLeaderResigned, failover.Code, "%s", c)
 			continue
 		}
-		healthyPrimary := c.live && c.postgres == "primary" && c.told == "none" &&
+		healthyPrimary := c.live && c.postgres == "primary" && c.told == "none" && c.promote != "legacy-promoting" &&
 			(c.wal == "self-decided" || c.wal == "own-change")
 		if healthyPrimary {
 			require.Nil(t, failover, "a live primary leading by its own WAL rule is never replaced: %s", c)

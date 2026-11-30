@@ -313,7 +313,7 @@ func (pm *MultipoolerManager) StandbyReplicationStatus(ctx context.Context) (*mu
 // successful Promote writes its rule to the WAL before it ends.
 func (pm *MultipoolerManager) haReport(ctx context.Context) (*clustermetadatapb.ConsensusStatus, *clustermetadatapb.AvailabilityStatus) {
 	consensusStatus, promoteRunning := pm.consensusMgr.StatusForReport(ctx)
-	postgresStatus := pm.getServerStatus(ctx)
+	postgresStatus := pm.observedPostgresStatus(ctx)
 	return consensusStatus, pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{
 		PostgresStatus: postgresStatus,
 		PromoteRunning: new(promoteRunning),
@@ -326,7 +326,7 @@ func (pm *MultipoolerManager) haReport(ctx context.Context) (*clustermetadatapb.
 // initialization status without needing a separate RPC.
 func (pm *MultipoolerManager) Status(ctx context.Context) (*multipoolermanagerdatapb.StatusResponse, error) {
 	consensusStatus, availabilityStatus := pm.haReport(ctx)
-	postgresStatus := availabilityStatus.GetFacts().GetPostgresStatus()
+	postgresStatus := pm.legacyPostgresStatus(availabilityStatus.GetFacts().GetPostgresStatus())
 	poolerStatus := &multipoolermanagerdatapb.Status{
 		PoolerType:       poolerTypeFromRoutingRole(pm.stateManager.RoutingRole()),
 		IsInitialized:    pm.isInitialized(ctx),

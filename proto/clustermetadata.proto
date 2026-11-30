@@ -959,7 +959,7 @@ message LeadershipStatus {
 // regardless of source.
 message AvailabilityStatus {
   // No longer published; see LeadershipSignal. Read only from older poolers.
-  LeadershipStatus leadership_status = 1;
+  LeadershipStatus leadership_status = 1 [deprecated = true];
 
   // cohort_eligibility_status is a declared intent: whether the pooler is
   // willing to serve as a cohort member. It is published by every pooler
@@ -990,10 +990,10 @@ message AvailabilityStatus {
 // They are raw observations, never conclusions like "replace me"; the
 // coordinator decides what they imply. They may be stale or best-effort.
 message AvailabilityFacts {
-  // Observed state of this pooler's postgres; the same value as
-  // multipoolermanagerdata.Status.postgres_status in the same report. STARTING
-  // and PROMOTING come from the pooler's own in-progress action; the rest from
-  // postgres. UNKNOWN when absent, including from older poolers.
+  // Observed state of this pooler's postgres: STARTING while the pooler starts
+  // it, otherwise PRIMARY or STANDBY as postgres reports, UNKNOWN when it can't
+  // tell or from older poolers. Never PROMOTING: promote_running reports
+  // promotions (Status.postgres_status still says PROMOTING for older readers).
   PostgresStatus postgres_status = 1;
 
   // Whether a Promote RPC was running on this pooler. Read together with the
@@ -1002,7 +1002,8 @@ message AvailabilityFacts {
   // so a recorded rule naming this pooler that the WAL lacks, with no Promote
   // running, was abandoned. Unset from older poolers, which report only
   // PROMOTING, and only during pg_promote: multiorch must not read unset as
-  // "not running".
+  // "not running". If poolers ever retry promotions themselves, it must stay
+  // set across the retries: it means "still working on that promotion".
   optional bool promote_running = 2;
 }
 

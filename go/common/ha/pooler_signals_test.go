@@ -303,7 +303,8 @@ func TestLeaderWriteBlocker(t *testing.T) {
 
 		// Older poolers report PROMOTING only during pg_promote and never
 		// promote_running, so they are judged as before the fact existed.
-		{"older pooler during pg_promote", report(otherLeads, toldToLead, promoting, nil), WriteBlockerPromoting},
+		// multiorch maps an older pooler's PROMOTING to promote_running.
+		{"older pooler during pg_promote", report(otherLeads, toldToLead, unknown, running), WriteBlockerPromoting},
 		{"older pooler after pg_promote, rule not yet written", report(otherLeads, toldToLead, primary, nil), WriteBlockerNone},
 		{"older pooler told to lead, postgres a standby", report(otherLeads, toldToLead, standby, nil), WriteBlockerPostgresStandby},
 

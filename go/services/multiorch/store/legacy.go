@@ -22,13 +22,17 @@ import (
 // This file adapts reports from older poolers. Delete it once no supported
 // pooler predates AvailabilityStatus.facts.
 
-// fillLegacyFacts copies postgres status from Status into AvailabilityStatus
-// facts for older poolers that only report it in Status, so HA decisions read
-// one place. Remove once every supported pooler reports the fact.
+// fillLegacyFacts fills the facts that poolers predating parts of
+// AvailabilityFacts report only in Status, so HA decisions read one place:
+//   - no postgres_status fact: Status's is copied;
+//   - PROMOTING, in either place (the fact no longer carries it): reported as
+//     promote_running instead, with postgres status unknown.
 func fillLegacyFacts(h *multiorchdatapb.PoolerHealthState) {
-	st := h.GetStatus().GetPostgresStatus()
-	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN ||
-		h.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {
+	st := h.GetAvailabilityStatus().GetFacts().GetPostgresStatus()
+	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {
+		st = h.GetStatus().GetPostgresStatus()
+	}
+	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN {
 		return
 	}
 	if h.AvailabilityStatus == nil {
@@ -37,5 +41,13 @@ func fillLegacyFacts(h *multiorchdatapb.PoolerHealthState) {
 	if h.AvailabilityStatus.Facts == nil {
 		h.AvailabilityStatus.Facts = &clustermetadatapb.AvailabilityFacts{}
 	}
-	h.AvailabilityStatus.Facts.PostgresStatus = st
+	facts := h.AvailabilityStatus.Facts
+	if st == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING {
+		facts.PostgresStatus = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN
+		if facts.PromoteRunning == nil {
+			facts.PromoteRunning = new(true)
+		}
+		return
+	}
+	facts.PostgresStatus = st
 }

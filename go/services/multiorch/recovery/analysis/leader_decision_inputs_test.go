@@ -26,25 +26,31 @@ import (
 // the facts, with readiness to match.
 func setCasePostgres(h *multiorchdatapb.PoolerHealthState, postgres string) {
 	status := map[string]clustermetadatapb.PostgresStatus{
-		"primary":   clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
-		"standby":   clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY,
-		"unknown":   clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN,
-		"promoting": clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING,
+		"primary": clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
+		"standby": clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY,
+		"unknown": clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN,
 	}[postgres]
 	h.Status.PostgresStatus = status
 	h.Status.PostgresRunning = postgres != "unknown"
-	h.Status.PostgresReady = postgres == "primary" || postgres == "standby"
+	h.Status.PostgresReady = postgres != "unknown"
 	availability(h).Facts.PostgresStatus = status
 }
 
-// setCasePromote reports whether a Promote is running; "unreported" is an
-// older pooler that leaves the field unset.
+// setCasePromote reports whether a Promote is running. "unreported" is an
+// older pooler, which leaves the field unset; "legacy-promoting" is an older
+// pooler reporting PROMOTING during pg_promote, as multiorch's legacy fill
+// presents it: promote_running set, postgres status unknown.
 func setCasePromote(h *multiorchdatapb.PoolerHealthState, promote string) {
 	switch promote {
 	case "running":
 		availability(h).Facts.PromoteRunning = new(true)
 	case "idle":
 		availability(h).Facts.PromoteRunning = new(false)
+	case "legacy-promoting":
+		h.Status.PostgresStatus = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
+		h.Status.PostgresReady = false
+		availability(h).Facts.PostgresStatus = clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN
+		availability(h).Facts.PromoteRunning = new(true)
 	}
 }
 
