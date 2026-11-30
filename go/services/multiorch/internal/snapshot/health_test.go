@@ -49,17 +49,17 @@ func TestLeaderWritesProgressing(t *testing.T) {
 	}
 
 	t.Run("nil leader is never progressing", func(t *testing.T) {
-		require.False(t, LeaderWritesProgressing(nil, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(nil, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("fresh primary with a decided rule is progressing", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
-		require.True(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.True(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("stale observation is not progressing", func(t *testing.T) {
 		l := leader(now.Add(-time.Minute), clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("never observed is not progressing", func(t *testing.T) {
@@ -68,17 +68,17 @@ func TestLeaderWritesProgressing(t *testing.T) {
 			Status:             &multipoolermanagerdatapb.Status{PostgresStatus: clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
 			AvailabilityStatus: primaryFacts(),
 		}
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("standby is not progressing even if fresh", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY)
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("undecided highest position is not progressing", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(undecided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(undecided), now, freshness))
 	})
 }
 

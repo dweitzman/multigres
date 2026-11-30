@@ -19,7 +19,6 @@ import (
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	"github.com/multigres/multigres/go/common/ha"
-	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 )
 
@@ -59,23 +58,22 @@ func HealthWithin(h *multiorchdatapb.PoolerHealthState, now time.Time, maxAge ti
 }
 
 // DefaultLeaderWriteFreshness is the default freshness bound for
-// LeaderWritesProgressing's health-report check, shared so analysis and
+// LeaderReadyForRuleWrite's health-report check, shared so analysis and
 // actions packages (which can't import each other) don't each pick their own
 // value.
 const DefaultLeaderWriteFreshness = 15 * time.Second
 
-// LeaderWritesProgressing reports whether it looks safe to attempt a
+// LeaderReadyForRuleWrite reports whether it looks safe to attempt a
 // leader-led rule write right now (a cohort reconcile, a no-op rule advance,
-// etc.): a recent health report, postgres genuinely out of recovery (a
-// resigning leader can still be a writable primary — recovery mode is what
-// actually precludes writes), and the shard's highest intended rule fully
-// decided — no outstanding proposal to race against.
+// etc.): a recent health report, a leader that can write (ha.LeaderCanWrite; a
+// leaving leader still can), and the shard's highest intended rule decided, so
+// no outstanding proposal to race against.
 //
 // TODO: this is a proxy for "the leader can currently commit a synchronous
 // write", not direct proof of it — the strongest signal would be a recent
 // successful heartbeat write, which isn't surfaced through health today.
 // Tighten this once that signal exists.
-func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intendedRule commonconsensus.RuleTransition, now time.Time, freshness time.Duration) bool {
+func LeaderReadyForRuleWrite(leader *multiorchdatapb.PoolerHealthState, intendedRule commonconsensus.RuleTransition, now time.Time, freshness time.Duration) bool {
 	if leader == nil {
 		return false
 	}
@@ -83,10 +81,7 @@ func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intended
 	if !ok || age > freshness {
 		return false
 	}
-	if leader.GetAvailabilityStatus().GetFacts().GetPostgresStatus() != clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY {
-		return false
-	}
-	return intendedRule.IsDecided()
+	return ha.LeaderCanWrite(Report(leader)) && intendedRule.IsDecided()
 }
 
 // Report is the part of a pooler's health state that HA decisions read; pass

@@ -175,25 +175,21 @@ func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
 	return sa.IntendedLeaderHealth().GetStatus().GetPostgresReady()
 }
 
-// intendedLeaderServing reports whether the leader is a healthy, currently-serving
-// primary suitable to drive a leader-led change (cohort reconcile, replica
-// re-pointing): a recent observation (within the policy's leader-change
-// freshness), postgres accepting connections, not leaving, and nothing but a
-// running Promote keeping it from writes. This is the Q3 gate: not
+// intendedLeaderCanDriveChanges reports whether the leader should drive a
+// leader-led change (cohort reconcile, replica re-pointing): a recent
+// observation (within the policy's leader-change freshness), postgres accepting
+// connections, not leaving, and able to write (ha.LeaderCanWrite). Not
 // latency-sensitive, so requiring freshness merely defers a non-urgent change
 // when our view of the leader is stale.
 //
-// It does not check that the leader has installed the intended rule, so a leader
-// still being appointed passes; cohort changes are re-gated by
-// LeaderWritesProgressing when they execute.
-//
-// TODO: also require the leader's recorded position to carry the intended rule.
-func intendedLeaderServing(sa *snapshot.Shard) bool {
-	blocker := intendedLeaderWriteBlocker(sa)
+// It does not check that the shard's rule is decided; cohort changes are
+// re-gated by snapshot.LeaderReadyForRuleWrite when they execute.
+func intendedLeaderCanDriveChanges(sa *snapshot.Shard) bool {
+	report := snapshot.Report(sa.IntendedLeaderHealth())
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
 		intendedLeaderPostgresReady(sa) &&
-		!ha.LeaderLeaving(snapshot.Report(sa.IntendedLeaderHealth())) &&
-		(blocker == ha.WriteBlockerNone || blocker == ha.WriteBlockerPromoting)
+		!ha.LeaderLeaving(report) &&
+		ha.LeaderCanWrite(report)
 }
 
 // intendedLeaderPostgresRunning reports whether the leader's last snapshot shows its

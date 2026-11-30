@@ -133,6 +133,13 @@ func promoteRunning(av *clustermetadatapb.AvailabilityStatus) (running, reported
 	return facts.GetPromoteRunning(), facts != nil && facts.PromoteRunning != nil
 }
 
+// LeaderCanWrite reports whether nothing in a leader's report keeps it from
+// writing and its postgres is a primary. Whether it is leaving is a separate
+// question: a leaving leader can still write until it steps down.
+func LeaderCanWrite(r PoolerReport) bool {
+	return LeaderWriteBlocker(r) == WriteBlockerNone && postgresIsPrimary(r.Availability)
+}
+
 func postgresIsPrimary(av *clustermetadatapb.AvailabilityStatus) bool {
 	return av.GetFacts().GetPostgresStatus() == clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
 }

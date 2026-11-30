@@ -339,3 +339,35 @@ func TestLeaderWriteBlocker(t *testing.T) {
 		assert.Equal(t, WriteBlockerPostgresStandby, LeaderWriteBlocker(r))
 	})
 }
+
+func TestLeaderCanWrite(t *testing.T) {
+	self := &clustermetadatapb.ID{Name: "mp1"}
+	leads := &clustermetadatapb.ConsensusStatus{Id: self, CurrentPosition: &clustermetadatapb.PoolerPosition{
+		Position: &clustermetadatapb.RulePosition{Decision: &clustermetadatapb.ShardRule{
+			LeaderId: self, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
+		}},
+	}}
+	report := func(pg clustermetadatapb.PostgresStatus) PoolerReport {
+		return PoolerReport{Consensus: leads, Availability: &clustermetadatapb.AvailabilityStatus{
+			Facts: &clustermetadatapb.AvailabilityFacts{PostgresStatus: pg, PromoteRunning: new(false)},
+		}}
+	}
+	assert.True(t, LeaderCanWrite(report(clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)))
+	assert.False(t, LeaderCanWrite(report(clustermetadatapb.PostgresStatus_POSTGRES_STATUS_STANDBY)))
+	assert.False(t, LeaderCanWrite(report(clustermetadatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN)), "not known to be a primary")
+
+	promoting := report(clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+	promoting.Consensus = &clustermetadatapb.ConsensusStatus{Id: self, ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{
+		Position: &clustermetadatapb.RulePosition{Decision: &clustermetadatapb.ShardRule{
+			LeaderId: self, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 6},
+		}},
+	}}
+	promoting.Availability.Facts.PromoteRunning = new(true)
+	assert.False(t, LeaderCanWrite(promoting), "a Promote still running blocks writes")
+
+	leaving := report(clustermetadatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+	leaving.Availability.CohortEligibilityStatus = &clustermetadatapb.CohortEligibilityStatus{
+		Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
+	}
+	assert.True(t, LeaderCanWrite(leaving), "a leaving leader can still write until it steps down")
+}
