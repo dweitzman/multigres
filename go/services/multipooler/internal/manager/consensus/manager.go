@@ -242,7 +242,7 @@ func (cm *ConsensusManager) ConsensusStatus(ctx context.Context) (*clustermetada
 // naming this pooler leader, regardless of the rule store: there is no
 // coordinator to write a rule, and every caller of this method (routing-role
 // derivation, the postgres monitor, the consensus RPCs) must agree that this
-// pooler is the leader.
+// pooler is the leader. InconsistentConsensusStatus does the same.
 func (cm *ConsensusManager) CachedConsensusStatus() *clustermetadatapb.ConsensusStatus {
 	if cm.staticLeader {
 		return staticLeaderStatus(cm.id)
@@ -361,11 +361,14 @@ func (cm *ConsensusManager) StatusForReport(ctx context.Context) (status *cluste
 	cm.mu.Unlock()
 
 	pos, err := cm.rules.ObservePosition(ctx)
-	if err != nil {
-		// Fall back as CachedConsensusStatus does, keeping the snapshot above.
-		if cm.staticLeader {
+	if cm.staticLeader {
+		if err != nil {
 			return staticLeaderStatus(cm.id), promoteRunning
 		}
+		return staticLeaderStatusAt(cm.id, pos), promoteRunning
+	}
+	if err != nil {
+		// Fall back as CachedConsensusStatus does, keeping the snapshot above.
 		if pos = cm.rules.CachedPosition(); pos == nil {
 			return nil, promoteRunning
 		}
@@ -377,12 +380,27 @@ func (cm *ConsensusManager) StatusForReport(ctx context.Context) (status *cluste
 // position read without holding the action lock; it may observe partially-updated
 // state during a concurrent Recruit, so it is suitable for observability only.
 // Returns an error if postgres is unreachable.
+//
+// For a static leader it returns the same fixed rule as CachedConsensusStatus,
+// with the LSN from the fresh read: the rule store still holds only the
+// bootstrap rule (term 0, no leader), since no coordinator writes one, and
+// reporting that would show no leader while this pooler serves writes.
 func (cm *ConsensusManager) InconsistentConsensusStatus(ctx context.Context) (*clustermetadatapb.ConsensusStatus, error) {
 	pos, err := cm.rules.ObservePosition(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if cm.staticLeader {
+		return staticLeaderStatusAt(cm.id, pos), nil
+	}
 	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos, cm.GetReplicationPrimary()), nil
+}
+
+// staticLeaderStatusAt is staticLeaderStatus with the LSN from pos.
+func staticLeaderStatusAt(id *clustermetadatapb.ID, pos *clustermetadatapb.PoolerPosition) *clustermetadatapb.ConsensusStatus {
+	status := staticLeaderStatus(id)
+	status.CurrentPosition.Lsn = pos.GetLsn()
+	return status
 }
 
 // buildStatus assembles a ConsensusStatus from a pre-resolved revocation and

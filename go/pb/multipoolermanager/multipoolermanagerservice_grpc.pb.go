@@ -164,8 +164,12 @@ type MultipoolerManagerClient interface {
 	// first the open transactions finish while single queries continue, then
 	// single queries stop too and the in-flight ones finish. Each stage also
 	// waits for requests admitted before it that hold no connection yet. The
-	// call returns once the drain completes; at drain_timeout the remaining
-	// reserved connections are force-closed and their transactions get 40001.
+	// call returns once the drain completes. At drain_timeout the pooler ends
+	// the work left: it stops lending connections, terminates the backends
+	// still lent (their transactions get 40001) and confirms each exited, then
+	// waits until nothing admitted is left; an unmanaged pooler only waits. If
+	// it cannot, the call fails with UNAVAILABLE and the pooler stays closed to
+	// new work; a later call drains again. So success means drained.
 	// A call that finds a drain already running waits for that drain instead,
 	// bounded by its own deadline. A read that finds no fence on the scope
 	// reopens the gate, cancelling a running drain. A refresh that changes
@@ -201,9 +205,10 @@ type MultipoolerManagerClient interface {
 	// provisioner tears it down and releases its provision claim, and the
 	// completion loop deletes the catalog rows once no pooler record carrying
 	// its id and no claim for it remain in topology. A tablegroup still
-	// being created has that creation cancelled instead. The default tablegroup
-	// and tablegroups that contain tables cannot be dropped. Idempotent: a
-	// repeat while dropping returns the existing operation.
+	// being created has that creation cancelled instead. The default
+	// tablegroup, tablegroups that contain tables, and tablegroups a routing
+	// rule names as source or target cannot be dropped. Idempotent: a repeat
+	// while dropping returns the existing operation.
 	DropTableGroup(ctx context.Context, in *multipoolermanagerdata.DropTableGroupRequest, opts ...grpc.CallOption) (*multipoolermanagerdata.DropTableGroupResponse, error)
 	// ListTableGroups returns every non-default tablegroup with its shard
 	// layout: creating and active ones for the provisioner to provision,
@@ -590,8 +595,12 @@ type MultipoolerManagerServer interface {
 	// first the open transactions finish while single queries continue, then
 	// single queries stop too and the in-flight ones finish. Each stage also
 	// waits for requests admitted before it that hold no connection yet. The
-	// call returns once the drain completes; at drain_timeout the remaining
-	// reserved connections are force-closed and their transactions get 40001.
+	// call returns once the drain completes. At drain_timeout the pooler ends
+	// the work left: it stops lending connections, terminates the backends
+	// still lent (their transactions get 40001) and confirms each exited, then
+	// waits until nothing admitted is left; an unmanaged pooler only waits. If
+	// it cannot, the call fails with UNAVAILABLE and the pooler stays closed to
+	// new work; a later call drains again. So success means drained.
 	// A call that finds a drain already running waits for that drain instead,
 	// bounded by its own deadline. A read that finds no fence on the scope
 	// reopens the gate, cancelling a running drain. A refresh that changes
@@ -627,9 +636,10 @@ type MultipoolerManagerServer interface {
 	// provisioner tears it down and releases its provision claim, and the
 	// completion loop deletes the catalog rows once no pooler record carrying
 	// its id and no claim for it remain in topology. A tablegroup still
-	// being created has that creation cancelled instead. The default tablegroup
-	// and tablegroups that contain tables cannot be dropped. Idempotent: a
-	// repeat while dropping returns the existing operation.
+	// being created has that creation cancelled instead. The default
+	// tablegroup, tablegroups that contain tables, and tablegroups a routing
+	// rule names as source or target cannot be dropped. Idempotent: a repeat
+	// while dropping returns the existing operation.
 	DropTableGroup(context.Context, *multipoolermanagerdata.DropTableGroupRequest) (*multipoolermanagerdata.DropTableGroupResponse, error)
 	// ListTableGroups returns every non-default tablegroup with its shard
 	// layout: creating and active ones for the provisioner to provision,
