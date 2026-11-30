@@ -62,11 +62,16 @@ const (
 	// PromoteAfterPgPromote is in Promote after pg_promote, before the rule is
 	// written: postgres is a primary, its WAL still names the old leader.
 	PromoteAfterPgPromote Point = "promote.after-pg-promote"
+	// RuleBeforeDecide is in every rule write after the proposal is written and
+	// acknowledged, before it is marked decided: the WAL holds an undecided
+	// proposal, as when a write times out waiting on followers.
+	RuleBeforeDecide Point = "rule.before-decide"
 )
 
 var knownPoints = map[Point]bool{
 	PromoteBeforePgPromote: true,
 	PromoteAfterPgPromote:  true,
+	RuleBeforeDecide:       true,
 }
 
 // Action is what happens when a point is reached: wait Delay, then fail if Fail.
