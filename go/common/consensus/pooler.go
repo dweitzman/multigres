@@ -59,9 +59,10 @@ func (r ConsensusRole) String() string {
 // ConsensusRoleLeader; keep follower and observer distinct otherwise, since
 // treating a non-cohort observer as a follower is a bug.
 //
-// TODO: once more tier-specific helpers are needed, select the rule by tier
-// and ask tier-free questions of it (e.g. a role-in-rule check over the
-// intended rule) instead of a helper per tier and question.
+// TODO: as more helpers like this appear, first pick which rule to read (the
+// decided rule, the rule in the WAL including an undecided proposal, or the
+// intended rule as here), then ask the same questions of any of them, rather
+// than writing a helper for each combination.
 func SelfIntendedRole(cs *clustermetadatapb.ConsensusStatus) ConsensusRole {
 	rule := PossiblyUndecidedRule(HighestIntendedRule([]*clustermetadatapb.ConsensusStatus{cs}))
 	self := cs.GetId()

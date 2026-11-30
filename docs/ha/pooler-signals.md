@@ -44,9 +44,9 @@ deliberate:
 
 ## Which rule counts
 
-A pooler knows a rule at one of three tiers:
+A pooler can know of a rule in three ways:
 
-| Tier     | Where                                                     | Meaning                                                                      |
+| Rule     | Where                                                     | Meaning                                                                      |
 | -------- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Decided  | its WAL, as the decision                                  | The pooler recorded the rule as decided.                                     |
 | Proposed | its WAL, as a proposal                                    | The leader wrote it; it may still be discarded.                              |
@@ -56,7 +56,7 @@ Decided and proposed rules are evidence. "Decided" is this pooler's own record:
 a proposal can reach quorum before any pooler records it as decided. An intended rule isn't evidence
 that anything happened. HA judgments, such as whether a leader was demoted, and
 write safety use evidence only. Convergence, such as choosing whom to follow,
-may act on intent. Helpers name the tiers they read: `HighestIntendedRule` and
+may act on intent. Helper names say which of these they read: `HighestIntendedRule` and
 `SelfIntendedRole` include the intended rule; `HighestDecidedRule` and
 `IsActiveLeader` don't.
 
@@ -115,5 +115,5 @@ Fields and code that predate this layout, with their end states:
   postgres status are read only from older poolers. Code that exists only for
   older versions lives in a `legacy.go` in each package (or says so where it
   can't), to be deleted once no supported version needs it.
-- `ReplicationPrimary` is renamed `IntendedPrimary`, so the proto names its
-  tier.
+- `ReplicationPrimary` is renamed `IntendedPrimary`, so the proto says it holds
+  the intended rule.
