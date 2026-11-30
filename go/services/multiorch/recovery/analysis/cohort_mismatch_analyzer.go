@@ -245,7 +245,7 @@ func (a *CohortMismatchAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, e
 // problem an acting primary adding itself to the cohort. This may be useful
 // in some propagation scenarios.
 func (a *CohortMismatchAnalyzer) isAdditionCandidate(sa *snapshot.Shard, pa *snapshot.PoolerHealthState) bool {
-	if commonconsensus.SelfIntendedRole(pa.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
+	if ha.ClaimsLeadership(pa.Report()) {
 		return false
 	}
 	if !recruitable(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness) {

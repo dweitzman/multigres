@@ -39,6 +39,15 @@ func LeaderLeaving(r PoolerReport) bool {
 	return CohortIneligible(r) || legacyRequestedDemotion(r)
 }
 
+// ClaimsLeadership reports whether a pooler names itself leader of the
+// highest rule it knows, counting one only recorded by RPC (the intended
+// tier). It is the pooler's claim, not evidence it leads or can write: use it
+// to find stale leaders and to leave would-be leaders out of follower repair,
+// never as a health verdict.
+func ClaimsLeadership(r PoolerReport) bool {
+	return commonconsensus.SelfIntendedRole(r.Consensus) == commonconsensus.ConsensusRoleLeader
+}
+
 // WriteBlocker is what, by a leader's own report, keeps it from accepting
 // writes. Each is a cause for multiorch to weigh, not proof the leader is gone.
 type WriteBlocker int

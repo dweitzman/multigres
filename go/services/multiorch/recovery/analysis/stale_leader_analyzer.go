@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/ha"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 )
@@ -56,7 +57,7 @@ func (a *StaleLeaderAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, erro
 
 	// The shard's leader is the pooler named by the highest intended rule.
 	// Any reachable pooler whose own consensus status says it believes itself the
-	// leader of its term (SelfIntendedRole == ConsensusRoleLeader) but is not that named leader is
+	// leader of its term (ha.ClaimsLeadership) but is not that named leader is
 	// a stale leader to be demoted.
 	//
 	// Demoting the others is safe even if the named leader has not been promoted
@@ -71,7 +72,7 @@ func (a *StaleLeaderAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, erro
 	var staleLeaders []*snapshot.PoolerHealthState
 	for _, pa := range sa.Poolers {
 		hs, ok := snapshot.HealthWithin(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
-		if !ok || commonconsensus.SelfIntendedRole(hs.GetConsensusStatus()) != commonconsensus.ConsensusRoleLeader {
+		if !ok || !ha.ClaimsLeadership(hs.Report()) {
 			continue
 		}
 		if proto.Equal(pa.ID(), leaderID) {

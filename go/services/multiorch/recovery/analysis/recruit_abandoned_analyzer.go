@@ -19,6 +19,7 @@ import (
 	"fmt"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/ha"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 )
@@ -77,7 +78,7 @@ func (a *RecruitAbandonedAnalyzer) analyzePooler(sa *snapshot.Shard, pa *snapsho
 	}
 
 	// Only followers can be stranded; the leader defines the rule.
-	if commonconsensus.SelfIntendedRole(pa.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
+	if ha.ClaimsLeadership(pa.Report()) {
 		return nil, nil
 	}
 	hs, ok := snapshot.HealthWithin(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
