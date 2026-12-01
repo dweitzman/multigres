@@ -199,6 +199,10 @@ func (pm *MultipoolerManager) ResignLeadership(ctx context.Context, req *multipo
 		restartErr = mterrors.Wrap(err, "failed to restart postgres as standby during resign")
 	}
 
+	// TODO: stop publishing REQUESTING_DEMOTION with resignedLeaderAtTerm (see
+	// its TODO); the preference declared above ranks this node last, and
+	// multiorch sees its postgres in recovery from its facts.
+	//
 	// Step 5: publish REQUESTING_DEMOTION so multiorch starts the election. This
 	// comes after the restart: publishing first lets Recruit disconnect the
 	// standbys before the shutdown checkpoint WAL reaches them, which leaves this
@@ -637,6 +641,10 @@ func (pm *MultipoolerManager) promoteLocked(ctx context.Context, req *consensusd
 		return faultinject.Check(hookCtx, faultinject.PromoteAfterPgPromote)
 	}
 
+	// TODO: delete with resignedLeaderAtTerm: multiorch judges a failed Promote
+	// from pooler facts as an abandoned promotion. Then
+	// TestPromotionFailedAfterPgPromoteIsReplaced expects LeaderUnhealthy.
+	//
 	// The hook above clears resignation optimistically before promotion is
 	// confirmed, to shrink the window where other coordinators still see this
 	// node as needing replacement. If promotion then fails, re-establish it

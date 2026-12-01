@@ -248,6 +248,10 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
   /**
    * leadership_status is only set by poolers that are or have been the consensus leader.
    *
+   * TODO: once no supported multiorch or multigres-operator reads it, poolers
+   * stop publishing it and it is reserved. Readers use the leadership
+   * preference (intent) and AvailabilityFacts instead.
+   *
    * @generated from field: clustermetadata.LeadershipStatus leadership_status = 1;
    */
   leadershipStatus?: LeadershipStatus;

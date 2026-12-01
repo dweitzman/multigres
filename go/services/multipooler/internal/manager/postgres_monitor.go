@@ -268,6 +268,9 @@ const (
 	// remedialActionResignLeadership means the rule names us leader but postgres
 	// is running as a standby. We do not self-promote; signal resignation so the
 	// coordinator re-elects.
+	//
+	// TODO: delete with resignedLeaderAtTerm: multiorch sees a leader whose
+	// postgres is in recovery from its facts.
 	remedialActionResignLeadership
 	// remedialActionPromoteStaticLeader means this pooler is a static leader
 	// (Config.StaticLeader) and postgres is running as a standby, for example

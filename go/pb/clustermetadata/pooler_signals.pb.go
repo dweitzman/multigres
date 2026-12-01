@@ -347,6 +347,10 @@ func (x *LeadershipStatus) GetSignal() LeadershipSignal {
 type AvailabilityStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// leadership_status is only set by poolers that are or have been the consensus leader.
+	//
+	// TODO: once no supported multiorch or multigres-operator reads it, poolers
+	// stop publishing it and it is reserved. Readers use the leadership
+	// preference (intent) and AvailabilityFacts instead.
 	LeadershipStatus *LeadershipStatus `protobuf:"bytes,1,opt,name=leadership_status,json=leadershipStatus,proto3" json:"leadership_status,omitempty"`
 	// cohort_eligibility_status is published by every pooler regardless of
 	// current cohort membership. It expresses whether the pooler is willing to

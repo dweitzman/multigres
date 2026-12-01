@@ -164,6 +164,10 @@ type MultipoolerManager struct {
 	// promotionInProgress is set while pg_promote() has been called but postgres has not yet
 	// transitioned to primary mode. Cleared when promotion completes (success or failure).
 	// Reported in the health status so multiorch can suppress spurious PrimaryIsDead detection.
+	//
+	// TODO: delete, with the PROMOTING value of Status.postgres_status (see
+	// legacyPostgresStatus), once no supported multiorch or multigres-operator
+	// reads it: AvailabilityFacts.promote_running reports promotions.
 	promotionInProgress atomic.Bool
 
 	// postgresRestartsDisabled suppresses auto-restart of a stopped PostgreSQL instance.
