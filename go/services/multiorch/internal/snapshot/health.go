@@ -64,12 +64,12 @@ func HealthWithin(h *multiorchdatapb.PoolerHealthState, now time.Time, maxAge ti
 }
 
 // DefaultLeaderWriteFreshness is the default freshness bound for
-// LeaderWritesProgressing's health-report check, shared so analysis and
+// LeaderReadyForRuleWrite's health-report check, shared so analysis and
 // actions packages (which can't import each other) don't each pick their own
 // value.
 const DefaultLeaderWriteFreshness = 15 * time.Second
 
-// LeaderWritesProgressing reports whether it looks safe to attempt a
+// LeaderReadyForRuleWrite reports whether it looks safe to attempt a
 // leader-led rule write right now (a cohort reconcile, a no-op rule advance,
 // etc.): a recent health report, a leader that can write (ha.LeaderCanWrite; a
 // leaving leader still can), and the shard's highest intended rule fully
@@ -79,7 +79,7 @@ const DefaultLeaderWriteFreshness = 15 * time.Second
 // write", not direct proof of it — the strongest signal would be a recent
 // successful heartbeat write, which isn't surfaced through health today.
 // Tighten this once that signal exists.
-func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intendedRule commonconsensus.RuleTransition, now time.Time, freshness time.Duration) bool {
+func LeaderReadyForRuleWrite(leader *multiorchdatapb.PoolerHealthState, intendedRule commonconsensus.RuleTransition, now time.Time, freshness time.Duration) bool {
 	if leader == nil {
 		return false
 	}

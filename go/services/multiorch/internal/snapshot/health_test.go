@@ -48,32 +48,32 @@ func TestLeaderWritesProgressing(t *testing.T) {
 	}
 
 	t.Run("nil leader is never progressing", func(t *testing.T) {
-		require.False(t, LeaderWritesProgressing(nil, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(nil, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("fresh primary with a decided rule is progressing", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
-		require.True(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.True(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("stale observation is not progressing", func(t *testing.T) {
 		l := leader(now.Add(-time.Minute), clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("never observed is not progressing", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
 		l.LastSeen = nil
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("standby is not progressing even if fresh", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY)
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("undecided highest position is not progressing", func(t *testing.T) {
 		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
-		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(undecided), now, freshness))
+		require.False(t, LeaderReadyForRuleWrite(l, commonconsensus.NewRuleTransition(undecided), now, freshness))
 	})
 }

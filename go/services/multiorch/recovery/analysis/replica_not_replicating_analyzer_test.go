@@ -41,9 +41,10 @@ func TestReplicaNotReplicatingAnalyzer_Analyze(t *testing.T) {
 	// precondition the analyzer needs (it knows where to point the replica).
 	leaderHealth := func() *multiorchdatapb.PoolerHealthState {
 		return &multiorchdatapb.PoolerHealthState{
-			Multipooler: &clustermetadatapb.Multipooler{Id: primaryID, ShardRef: shardRef, Hostname: "primary.example.com"},
-			LastSeen:    timestamppb.New(time.Now()),
-			Status:      &multipoolermanagerdatapb.Status{PostgresReady: true},
+			Multipooler:        &clustermetadatapb.Multipooler{Id: primaryID, ShardRef: shardRef, Hostname: "primary.example.com"},
+			LastSeen:           timestamppb.New(time.Now()),
+			Status:             &multipoolermanagerdatapb.Status{PostgresReady: true},
+			AvailabilityStatus: primaryFacts(),
 		}
 	}
 

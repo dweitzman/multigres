@@ -27,7 +27,7 @@ import (
 )
 
 // Test for primary with postgres down
-func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_PostgresDown(t *testing.T) {
 	ps := store.NewTestCache(t)
 
 	// Primary with PostgresReady: false (postgres is down)
@@ -82,7 +82,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 	// HighestTermDiscoveredPrimaryID should be set even when postgres is down
 	assert.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID())
 	// But PrimaryReachable should be false because postgres is down
-	assert.False(t, intendedLeaderServing(sa), "primary should NOT be serving when postgres is down")
+	assert.False(t, intendedLeaderCanDriveChanges(sa), "primary should NOT be serving when postgres is down")
 }
 
 // TestIntendedLeaderServing_DemotedViaRecruit covers the scenario where a primary is
@@ -90,7 +90,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 // After restart, PoolerType=REPLICA in the health snapshot and primary_term stays > 0
 // (only SetPrimary clears it). PrimaryReachable must be false so PrimaryIsDead
 // triggers and a new primary can be elected.
-func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_DemotedViaRecruit(t *testing.T) {
 	replica := &multiorchdatapb.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
@@ -155,7 +155,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID(), "demoted primary should still be tracked (primary term > 0)")
 		assert.Equal(t, "primary", sa.HighestIntendedRule().IntendedLeaderID().Name)
-		assert.False(t, intendedLeaderServing(sa), "demoted primary reporting REPLICA should not be serving")
+		assert.False(t, intendedLeaderCanDriveChanges(sa), "demoted primary reporting REPLICA should not be serving")
 	})
 
 	t.Run("topology type REPLICA, PoolerType REPLICA, primary term > 0 via ConsensusStatus (stale etcd)", func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID(), "stale-topology former primary should be found via ConsensusStatus")
 		assert.Equal(t, "former-primary", sa.HighestIntendedRule().IntendedLeaderID().Name)
-		assert.False(t, intendedLeaderServing(sa), "demoted primary reporting REPLICA should not be serving")
+		assert.False(t, intendedLeaderCanDriveChanges(sa), "demoted primary reporting REPLICA should not be serving")
 	})
 }
 
@@ -209,7 +209,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 // as separate fields: a follower can carry a rule naming a leader whose own health
 // state is not in the store. The leader is then identified by consensus but has no
 // health to attach, so Leader is nil and the leader is treated as unreachable.
-func TestIntendedLeaderServing_LeaderAbsentFromStore(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_LeaderAbsentFromStore(t *testing.T) {
 	shardRef := &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "tg1", Shard: "shard1"}
 
 	absentLeaderID := &clustermetadatapb.ID{
@@ -252,13 +252,13 @@ func TestIntendedLeaderServing_LeaderAbsentFromStore(t *testing.T) {
 	require.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID(), "consensus must still identify the leader")
 	assert.Equal(t, "absent-leader", sa.HighestIntendedRule().IntendedLeaderID().Name)
 	assert.Nil(t, sa.IntendedLeaderHealth(), "no health state exists for the named leader")
-	assert.False(t, intendedLeaderServing(sa), "a leader with no health cannot be serving")
+	assert.False(t, intendedLeaderCanDriveChanges(sa), "a leader with no health cannot be serving")
 }
 
 // TestIntendedLeaderServing_HighestRuleLeader verifies that when two primaries transiently
 // coexist (e.g. during failover), the replica's analysis references the one with the higher
 // PrimaryTerm — not an arbitrary one from non-deterministic map iteration.
-func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_HighestRuleLeader(t *testing.T) {
 	ps := store.NewTestCache(t)
 
 	newPrimaryID := &clustermetadatapb.ID{
@@ -303,6 +303,7 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 			PoolerType:    clustermetadatapb.PoolerType_PRIMARY,
 			PostgresReady: true,
 		},
+		AvailabilityStatus: primaryFacts(),
 	}, nil))
 
 	// Stale primary: lower primary term, postgres NOT running (just came back after being killed).
@@ -350,6 +351,22 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 	require.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID())
 	assert.Equal(t, "new-primary", sa.HighestIntendedRule().IntendedLeaderID().Name,
 		"should pick primary with highest PrimaryTerm")
-	assert.True(t, intendedLeaderServing(sa),
+	assert.True(t, intendedLeaderCanDriveChanges(sa),
 		"primary must appear reachable when new primary has postgres running")
+}
+
+// TestIntendedLeaderCanDriveChanges_NeedsALeaderThatCanWrite checks that a
+// leader whose postgres answers pg_isready but can't take writes (a Promote
+// still running, or postgres in recovery) doesn't drive leader-led changes.
+func TestIntendedLeaderCanDriveChanges_NeedsALeaderThatCanWrite(t *testing.T) {
+	healthy := healthyLeader()
+	assert.True(t, intendedLeaderCanDriveChanges(buildLeaderCase(healthy)), "a healthy primary leader")
+
+	promoting := healthyLeader()
+	promoting.situation, promoting.postgres, promoting.ruleFresh = sitToldToTakeOver, pgPromoteBeforePgPromote, true
+	assert.False(t, intendedLeaderCanDriveChanges(buildLeaderCase(promoting)), "a Promote still running")
+
+	inRecovery := healthyLeader()
+	inRecovery.postgres = pgStandby
+	assert.False(t, intendedLeaderCanDriveChanges(buildLeaderCase(inRecovery)), "postgres in recovery")
 }

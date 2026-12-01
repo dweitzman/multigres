@@ -182,3 +182,12 @@ func primaryConsensusStatus(id *clustermetadatapb.ID, term int64) *clustermetada
 		},
 	}
 }
+
+// primaryFacts is what a current pooler whose postgres is a primary, with no
+// Promote running, reports.
+func primaryFacts() *clustermetadatapb.AvailabilityStatus {
+	return &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+		RecoveryMode:   clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY,
+		PromoteRunning: new(false),
+	}}
+}

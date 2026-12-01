@@ -270,7 +270,7 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 	})
 
 	t.Run("rejects when the leader does not look able to commit writes", func(t *testing.T) {
-		// A stale health observation fails LeaderWritesProgressing before any
+		// A stale health observation fails LeaderReadyForRuleWrite before any
 		// RPC is attempted — distinct from the CAS rejection case below, which
 		// covers the RPC itself failing against an otherwise-healthy leader.
 		fakeClient := &rpcclient.FakeClient{}
@@ -311,7 +311,7 @@ func TestReconcileCohortAction_Execute(t *testing.T) {
 	})
 
 	t.Run("surfaces an UpdateConsensusRule failure (e.g. stale-leader CAS rejection)", func(t *testing.T) {
-		// setupStore's leader passes LeaderWritesProgressing, so the action still
+		// setupStore's leader passes LeaderReadyForRuleWrite, so the action still
 		// issues the CAS-fenced UpdateConsensusRule; this covers the RPC itself
 		// rejecting a stale write. A failure is surfaced so the engine retries
 		// next cycle with a fresh view.

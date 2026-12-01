@@ -15,7 +15,7 @@
 package analysis
 
 // Tests for the call-time predicate helpers over a shard snapshot
-// (intendedLeaderServing, intendedLeaderPostgresReady, replicasStreamingFromLeader).
+// (intendedLeaderCanDriveChanges, intendedLeaderPostgresReady, replicasStreamingFromLeader).
 // These derive verdicts from an already-built snapshot; the analyzers consume
 // them, so they live alongside the helpers rather than with the capture code.
 
@@ -68,7 +68,7 @@ func allFollowersStreaming(sa *snapshot.Shard) bool {
 	return replicaCount > 0 && connectedCount == replicaCount
 }
 
-func TestIntendedLeaderServing(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges(t *testing.T) {
 	t.Run("sets PrimaryPoolerReachable and PrimaryPostgresReady correctly", func(t *testing.T) {
 		ps := store.NewTestCache(t)
 
@@ -96,6 +96,7 @@ func TestIntendedLeaderServing(t *testing.T) {
 				PoolerType:    clustermetadatapb.PoolerType_PRIMARY,
 				PostgresReady: true,
 			},
+			AvailabilityStatus: primaryFacts(),
 		}, nil))
 
 		store.SeedCache(t, ps, store.NewPooler(&multiorchdatapb.PoolerHealthState{
@@ -121,7 +122,7 @@ func TestIntendedLeaderServing(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.True(t, intendedLeaderPostgresReady(sa))
-		assert.True(t, intendedLeaderServing(sa))
+		assert.True(t, intendedLeaderCanDriveChanges(sa))
 	})
 
 	t.Run("sets PrimaryPoolerReachable false when pooler unreachable", func(t *testing.T) {
@@ -173,7 +174,7 @@ func TestIntendedLeaderServing(t *testing.T) {
 		require.NoError(t, err)
 
 		assert.False(t, intendedLeaderPostgresReady(sa))
-		assert.False(t, intendedLeaderServing(sa))
+		assert.False(t, intendedLeaderCanDriveChanges(sa))
 	})
 }
 

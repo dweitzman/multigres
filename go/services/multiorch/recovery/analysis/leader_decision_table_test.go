@@ -140,6 +140,7 @@ func specialRows() []decisionRow {
 		{"prefers not to lead, leading a primary", with(func(c *leaderCase) { c.prefersNot = true })},
 		{"shut down (tombstoned), not observed", with(func(c *leaderCase) { c.tombstoned, c.observed = true, false })},
 		{"the shard's rule names no leader", with(func(c *leaderCase) { c.noLeader = true })},
+		{"static leader, postgres a standby", with(func(c *leaderCase) { c.static, c.postgres = true, pgStandby })},
 		{"postgres down, no follower recruitable", with(func(c *leaderCase) {
 			c.postgres, c.followers = pgDown, [2]followerState{fsNotSeen, fsNotSeen}
 		})},

@@ -68,14 +68,15 @@ func TestCohortMismatchAnalyzer_Analyze(t *testing.T) {
 	}
 
 	// leaderRider builds a fresh, currently-serving leader: recent snapshot,
-	// postgres ready, names itself leader. intendedLeaderServing(sa) reads this rider, so
+	// postgres ready, names itself leader. intendedLeaderCanDriveChanges(sa) reads this rider, so
 	// subtests that want an unusable leader mutate sa.IntendedLeaderHealth() (see below).
 	leaderRider := func() *multiorchdatapb.PoolerHealthState {
 		return &multiorchdatapb.PoolerHealthState{
-			Multipooler:     &clustermetadatapb.Multipooler{Id: primaryID, ShardRef: shardRef},
-			LastSeen:        timestamppb.Now(),
-			ConsensusStatus: primaryConsensusStatus(primaryID, 1),
-			Status:          &multipoolermanagerdatapb.Status{IsInitialized: true, PostgresReady: true},
+			Multipooler:        &clustermetadatapb.Multipooler{Id: primaryID, ShardRef: shardRef},
+			LastSeen:           timestamppb.Now(),
+			ConsensusStatus:    primaryConsensusStatus(primaryID, 1),
+			Status:             &multipoolermanagerdatapb.Status{IsInitialized: true, PostgresReady: true},
+			AvailabilityStatus: primaryFacts(),
 		}
 	}
 

@@ -66,7 +66,7 @@ func (a *CohortMismatchAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Problem, e
 
 	// We only act when the shard has a reachable, ready leader to receive the
 	// rule update. Bootstrap and failover paths set up the cohort separately.
-	if !intendedLeaderServing(sa) {
+	if !intendedLeaderCanDriveChanges(sa) {
 		return nil, nil
 	}
 
