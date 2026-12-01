@@ -72,6 +72,44 @@ proto3.util.setEnumType(LeadershipSignal, "clustermetadata.LeadershipSignal", [
 ]);
 
 /**
+ * PostgresRecoveryMode is whether postgres is in recovery, and nothing else.
+ * Unlike Status.postgres_status it says nothing about the process lifecycle
+ * (starting) or actions in progress (a promotion is reported by
+ * AvailabilityFacts.promote_running): postgres is IN_RECOVERY until it leaves
+ * recovery.
+ *
+ * @generated from enum clustermetadata.PostgresRecoveryMode
+ */
+export enum PostgresRecoveryMode {
+  /**
+   * Postgres can't be asked: not running, starting, or unreachable.
+   *
+   * @generated from enum value: POSTGRES_RECOVERY_MODE_UNKNOWN = 0;
+   */
+  UNKNOWN = 0,
+
+  /**
+   * pg_is_in_recovery() is false: postgres accepts writes.
+   *
+   * @generated from enum value: POSTGRES_RECOVERY_MODE_PRIMARY = 1;
+   */
+  PRIMARY = 1,
+
+  /**
+   * pg_is_in_recovery() is true: replaying WAL, from a primary or the archive.
+   *
+   * @generated from enum value: POSTGRES_RECOVERY_MODE_IN_RECOVERY = 2;
+   */
+  IN_RECOVERY = 2,
+}
+// Retrieve enum metadata with: proto3.getEnumType(PostgresRecoveryMode)
+proto3.util.setEnumType(PostgresRecoveryMode, "clustermetadata.PostgresRecoveryMode", [
+  { no: 0, name: "POSTGRES_RECOVERY_MODE_UNKNOWN" },
+  { no: 1, name: "POSTGRES_RECOVERY_MODE_PRIMARY" },
+  { no: 2, name: "POSTGRES_RECOVERY_MODE_IN_RECOVERY" },
+]);
+
+/**
  * LeadershipPreference is a pooler's declared preference about being chosen as
  * leader of a future term. Unlike LeadershipSignal it is not a request to act:
  * a coordinator uses it only to break ties between equally caught-up candidates.
@@ -221,6 +259,7 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
    * pooler's current membership in ShardRule.cohort_members. A current cohort
    * member signaling INELIGIBLE is a candidate for removal/replacement; a
    * non-member signaling INELIGIBLE should be skipped when growing the cohort.
+   * It is something the pooler wants, so it belongs in intent.
    *
    * @generated from field: clustermetadata.CohortEligibilityStatus cohort_eligibility_status = 2;
    */
@@ -232,7 +271,8 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
    * rejoin replication as a standby. This is a best-effort, in-memory signal that's
    * usually set when a former primary learns an failover happened. A pooler with
    * suspected divergence may be slower to endorse a new rule proposal because it
-   * needs to stop, run pg_rewind, and restart.
+   * needs to stop, run pg_rewind, and restart. It is something the pooler
+   * observes, so it belongs in facts.
    *
    * @generated from field: bool suspected_divergence = 3;
    */
@@ -244,6 +284,13 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
    * @generated from field: clustermetadata.AvailabilityIntent intent = 4;
    */
   intent?: AvailabilityIntent;
+
+  /**
+   * What the pooler observes about itself.
+   *
+   * @generated from field: clustermetadata.AvailabilityFacts facts = 5;
+   */
+  facts?: AvailabilityFacts;
 
   constructor(data?: PartialMessage<AvailabilityStatus>) {
     super();
@@ -257,6 +304,7 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
     { no: 2, name: "cohort_eligibility_status", kind: "message", T: CohortEligibilityStatus },
     { no: 3, name: "suspected_divergence", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
     { no: 4, name: "intent", kind: "message", T: AvailabilityIntent },
+    { no: 5, name: "facts", kind: "message", T: AvailabilityFacts },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AvailabilityStatus {
@@ -273,6 +321,67 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
 
   static equals(a: AvailabilityStatus | PlainMessage<AvailabilityStatus> | undefined, b: AvailabilityStatus | PlainMessage<AvailabilityStatus> | undefined): boolean {
     return proto3.util.equals(AvailabilityStatus, a, b);
+  }
+}
+
+/**
+ * AvailabilityFacts are a pooler's own observations, as of its latest report.
+ * They are raw observations, never conclusions like "replace me"; the
+ * coordinator decides what they imply. They may be stale or best-effort.
+ *
+ * @generated from message clustermetadata.AvailabilityFacts
+ */
+export class AvailabilityFacts extends Message<AvailabilityFacts> {
+  /**
+   * Whether this pooler's postgres is in recovery, as pg_is_in_recovery()
+   * reports it. UNKNOWN when postgres can't be asked (for example while it
+   * starts) and from older poolers.
+   *
+   * @generated from field: clustermetadata.PostgresRecoveryMode recovery_mode = 1;
+   */
+  recoveryMode = PostgresRecoveryMode.UNKNOWN;
+
+  /**
+   * Whether a Promote RPC was running on this pooler. Read together with the
+   * rule recorded by RPC (ConsensusStatus.replication_primary), before the rule
+   * in the WAL: a successful Promote writes its rule to the WAL before it ends,
+   * so a recorded rule naming this pooler that the WAL lacks, with no Promote
+   * running, was abandoned. Unset from older poolers, which report only
+   * Status.postgres_status PROMOTING, and only during pg_promote: readers must
+   * not take unset to mean "not running". If poolers ever retry promotions
+   * themselves, it must stay set across the retries: it means "still working
+   * on that promotion".
+   *
+   * @generated from field: optional bool promote_running = 2;
+   */
+  promoteRunning?: boolean;
+
+  constructor(data?: PartialMessage<AvailabilityFacts>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "clustermetadata.AvailabilityFacts";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "recovery_mode", kind: "enum", T: proto3.getEnumType(PostgresRecoveryMode) },
+    { no: 2, name: "promote_running", kind: "scalar", T: 8 /* ScalarType.BOOL */, opt: true },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AvailabilityFacts {
+    return new AvailabilityFacts().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AvailabilityFacts {
+    return new AvailabilityFacts().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AvailabilityFacts {
+    return new AvailabilityFacts().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AvailabilityFacts | PlainMessage<AvailabilityFacts> | undefined, b: AvailabilityFacts | PlainMessage<AvailabilityFacts> | undefined): boolean {
+    return proto3.util.equals(AvailabilityFacts, a, b);
   }
 }
 

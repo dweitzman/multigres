@@ -1478,7 +1478,7 @@ func TestTakeRemedialAction_ResignationSignal(t *testing.T) {
 
 			_ = pm.takeRemedialAction(lockCtx, tc.action, postgresState{})
 
-			assert.Equal(t, tc.wantAvStatus, pm.buildAvailabilityStatus())
+			assert.Equal(t, tc.wantAvStatus, pm.buildAvailabilityStatus(nil))
 		})
 	}
 }

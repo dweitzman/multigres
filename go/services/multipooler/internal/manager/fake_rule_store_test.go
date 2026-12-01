@@ -62,6 +62,11 @@ func (noopSyncStandbyManager) NeedsApply(_ context.Context, _ commonconsensus.Po
 // the sequence is exhausted. This is useful for simulating a position that
 // changes between calls (e.g., Recruit's sanity check vs. post-stop check).
 type fakeRuleStore struct {
+	// observeHook, if set, runs in ObservePosition after the position is read
+	// and before it is returned: a test can change state between a report's
+	// reads.
+	observeHook func()
+
 	mu                 sync.Mutex
 	pos                *clustermetadatapb.PoolerPosition
 	posSequence        []*clustermetadatapb.PoolerPosition
@@ -76,6 +81,10 @@ type fakeRuleStore struct {
 	clearSyncCalled    bool
 	clearSyncErr       error
 	decideStuckCalls   int
+	// beforePromotionHook and afterPromotionHook run around the promotion hook
+	// (pg_promote), so tests can observe the pooler mid-promotion.
+	beforePromotionHook func(context.Context)
+	afterPromotionHook  func(context.Context)
 }
 
 // DecideStuckProposal counts the call and makes the proposal the decision.
@@ -98,7 +107,15 @@ func (f *fakeRuleStore) observePositionCallCount() int {
 	return f.observeCalls
 }
 
-func (f *fakeRuleStore) ObservePosition(_ context.Context) (*clustermetadatapb.PoolerPosition, error) {
+func (f *fakeRuleStore) ObservePosition(ctx context.Context) (*clustermetadatapb.PoolerPosition, error) {
+	pos, err := f.observePosition(ctx)
+	if f.observeHook != nil {
+		f.observeHook()
+	}
+	return pos, err
+}
+
+func (f *fakeRuleStore) observePosition(_ context.Context) (*clustermetadatapb.PoolerPosition, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.observeCalls++
@@ -145,8 +162,14 @@ func (f *fakeRuleStore) UpdateRule(ctx context.Context, update *consensus.RuleUp
 		}
 	}
 	if hook := update.GetPromotionHook(); hook != nil {
+		if f.beforePromotionHook != nil {
+			f.beforePromotionHook(ctx)
+		}
 		if err := hook(ctx); err != nil {
 			return nil, err
+		}
+		if f.afterPromotionHook != nil {
+			f.afterPromotionHook(ctx)
 		}
 	}
 	if updateErrAfterHook != nil {

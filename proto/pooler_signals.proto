@@ -82,6 +82,7 @@ message AvailabilityStatus {
   // pooler's current membership in ShardRule.cohort_members. A current cohort
   // member signaling INELIGIBLE is a candidate for removal/replacement; a
   // non-member signaling INELIGIBLE should be skipped when growing the cohort.
+  // It is something the pooler wants, so it belongs in intent.
   CohortEligibilityStatus cohort_eligibility_status = 2;
 
   // suspected_divergence is true when the pooler suspects its local WAL may have
@@ -89,11 +90,50 @@ message AvailabilityStatus {
   // rejoin replication as a standby. This is a best-effort, in-memory signal that's
   // usually set when a former primary learns an failover happened. A pooler with
   // suspected divergence may be slower to endorse a new rule proposal because it
-  // needs to stop, run pg_rewind, and restart.
+  // needs to stop, run pg_rewind, and restart. It is something the pooler
+  // observes, so it belongs in facts.
   bool suspected_divergence = 3;
 
   // What the pooler wants.
   AvailabilityIntent intent = 4;
+
+  // What the pooler observes about itself.
+  AvailabilityFacts facts = 5;
+}
+
+// AvailabilityFacts are a pooler's own observations, as of its latest report.
+// They are raw observations, never conclusions like "replace me"; the
+// coordinator decides what they imply. They may be stale or best-effort.
+message AvailabilityFacts {
+  // Whether this pooler's postgres is in recovery, as pg_is_in_recovery()
+  // reports it. UNKNOWN when postgres can't be asked (for example while it
+  // starts) and from older poolers.
+  PostgresRecoveryMode recovery_mode = 1;
+
+  // Whether a Promote RPC was running on this pooler. Read together with the
+  // rule recorded by RPC (ConsensusStatus.replication_primary), before the rule
+  // in the WAL: a successful Promote writes its rule to the WAL before it ends,
+  // so a recorded rule naming this pooler that the WAL lacks, with no Promote
+  // running, was abandoned. Unset from older poolers, which report only
+  // Status.postgres_status PROMOTING, and only during pg_promote: readers must
+  // not take unset to mean "not running". If poolers ever retry promotions
+  // themselves, it must stay set across the retries: it means "still working
+  // on that promotion".
+  optional bool promote_running = 2;
+}
+
+// PostgresRecoveryMode is whether postgres is in recovery, and nothing else.
+// Unlike Status.postgres_status it says nothing about the process lifecycle
+// (starting) or actions in progress (a promotion is reported by
+// AvailabilityFacts.promote_running): postgres is IN_RECOVERY until it leaves
+// recovery.
+enum PostgresRecoveryMode {
+  // Postgres can't be asked: not running, starting, or unreachable.
+  POSTGRES_RECOVERY_MODE_UNKNOWN = 0;
+  // pg_is_in_recovery() is false: postgres accepts writes.
+  POSTGRES_RECOVERY_MODE_PRIMARY = 1;
+  // pg_is_in_recovery() is true: replaying WAL, from a primary or the archive.
+  POSTGRES_RECOVERY_MODE_IN_RECOVERY = 2;
 }
 
 // AvailabilityIntent is what a pooler wants. Each field documents its strength:

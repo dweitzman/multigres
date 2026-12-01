@@ -35,9 +35,11 @@ import (
 )
 
 // buildAvailabilityStatus returns the current AvailabilityStatus for this node.
-// Leaders that have resigned publish a LeadershipStatus. Every pooler publishes
-// its cohort eligibility, so the result is non-nil.
-func (pm *MultipoolerManager) buildAvailabilityStatus() *clustermetadatapb.AvailabilityStatus {
+// facts are passed in so they come from the same reads as the rest of the
+// report (see haReport); nil leaves them unset. Leaders that have resigned
+// publish a LeadershipStatus. Every pooler publishes its cohort eligibility, so
+// the result is non-nil.
+func (pm *MultipoolerManager) buildAvailabilityStatus(facts *clustermetadatapb.AvailabilityFacts) *clustermetadatapb.AvailabilityStatus {
 	return &clustermetadatapb.AvailabilityStatus{
 		LeadershipStatus:        pm.consensusMgr.LeadershipStatus(),
 		CohortEligibilityStatus: pm.buildCohortEligibilityStatus(),
@@ -45,6 +47,7 @@ func (pm *MultipoolerManager) buildAvailabilityStatus() *clustermetadatapb.Avail
 		Intent: &clustermetadatapb.AvailabilityIntent{
 			LeadershipPreference: pm.leadershipPreference(),
 		},
+		Facts: facts,
 	}
 }
 
@@ -352,9 +355,12 @@ func (pm *MultipoolerManager) Recruit(ctx context.Context, req *consensusdatapb.
 
 	// Step 5: Return ConsensusStatus with the stable post-revoke position.
 	// Uses the cached position warmed by the getConsensusStatus call in step 3.
+	// Multiorch replaces this pooler's whole availability status with the one
+	// returned here, so it carries the facts too. No Promote is running: it
+	// would hold the action lock.
 	return &consensusdatapb.RecruitResponse{
 		ConsensusStatus:    pm.consensusMgr.CachedConsensusStatus(),
-		AvailabilityStatus: pm.buildAvailabilityStatus(),
+		AvailabilityStatus: pm.buildAvailabilityStatus(pm.availabilityFacts(ctx, false)),
 	}, nil
 }
 
@@ -453,6 +459,7 @@ func (pm *MultipoolerManager) Promote(ctx context.Context, req *consensusdatapb.
 		return nil, err
 	}
 	defer pm.actionLock.Release(ctx)
+	defer pm.consensusMgr.BeginPromote()()
 
 	proposal := req.GetProposal()
 	if proposal == nil {

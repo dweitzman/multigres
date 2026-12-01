@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/multigres/multigres/go/common/mterrors"
+	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 	pgctldpb "github.com/multigres/multigres/go/pb/pgctldservice"
 	"github.com/multigres/multigres/go/tools/retry"
@@ -153,23 +154,37 @@ func (pm *MultipoolerManager) isPostgresReady(ctx context.Context) bool {
 	return statusResp.Status == pgctldpb.ServerStatus_RUNNING && statusResp.Ready
 }
 
-// getServerStatus returns the observed state of the PostgreSQL server process.
-// Priority: STARTING (action lock) > PROMOTING (in-flight pg_promote) > PRIMARY/STANDBY (pg_is_in_recovery).
-func (pm *MultipoolerManager) getServerStatus(ctx context.Context) multipoolermanagerdatapb.PostgresStatus {
+// observedRecoveryMode returns whether postgres is in recovery, or UNKNOWN if
+// it can't be asked.
+func (pm *MultipoolerManager) observedRecoveryMode(ctx context.Context) clustermetadatapb.PostgresRecoveryMode {
+	pgMode, err := pm.postgresMode(ctx)
+	if err != nil {
+		return clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_UNKNOWN
+	}
+	if pgMode.OutOfRecovery() {
+		return clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY
+	}
+	return clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
+}
+
+// legacyPostgresStatus is Status.postgres_status, which older multiorch and
+// the operator read: STARTING while the pooler starts postgres, PROMOTING while
+// pg_promote runs, otherwise the recovery mode.
+func (pm *MultipoolerManager) legacyPostgresStatus(mode clustermetadatapb.PostgresRecoveryMode) multipoolermanagerdatapb.PostgresStatus {
 	if action, _ := pm.actionLock.ActiveAction(); action == multipoolermanagerdatapb.PostgresAction_POSTGRES_ACTION_STARTING {
 		return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STARTING
 	}
 	if pm.promotionInProgress.Load() {
 		return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
 	}
-	pgMode, err := pm.postgresMode(ctx)
-	if err != nil {
+	switch mode {
+	case clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY:
+		return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
+	case clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY:
+		return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
+	default:
 		return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN
 	}
-	if pgMode.OutOfRecovery() {
-		return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
-	}
-	return multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
 }
 
 // getWALPosition returns the current WAL position and any error encountered

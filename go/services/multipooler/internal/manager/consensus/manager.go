@@ -66,7 +66,8 @@ type Broadcaster interface {
 //   - promises, rules: set once at construction, immutable thereafter. Each has
 //     its own internal synchronization (ConsensusPromises wraps a disk lock;
 //     RuleStorer guards its cache), so callers just use the returned value.
-//   - replicationPrimary, leaderObservedAt, resignationRequestedAt: guarded by mu. mu is deliberately
+//   - replicationPrimary, promoteRunning, leaderObservedAt, resignationRequestedAt:
+//     guarded by mu. mu is deliberately
 //     NOT shared with ConsensusPromises's lock: that lock wraps disk writes, and
 //     GetReplicationPrimary is read on nearly every monitor tick — sharing would
 //     serialize the latency-sensitive monitor loop behind term persistence.
@@ -99,8 +100,13 @@ type ConsensusManager struct {
 	// (then broadcasts are skipped — used by unit tests with no health stream).
 	broadcaster Broadcaster
 
-	// mu guards replicationPrimary, leaderObservedAt and resignationRequestedAt only.
+	// mu guards replicationPrimary, promoteRunning, leaderObservedAt and
+	// resignationRequestedAt only.
 	mu sync.Mutex
+	// promoteRunning is set while a Promote runs. It shares mu with
+	// replicationPrimary, which Promote records, so the two can be read together
+	// (see StatusForReport).
+	promoteRunning bool
 	// resignationRequestedAt is when a planned switchover (ResignLeadership)
 	// last asked this node to resign, or zero. See PrefersNotToLead.
 	resignationRequestedAt time.Time
@@ -229,7 +235,7 @@ func (cm *ConsensusManager) ConsensusStatus(ctx context.Context) (*clustermetada
 	if err != nil {
 		return nil, fmt.Errorf("failed to read current rule position: %w", err)
 	}
-	return cm.buildStatus(revocation, pos), nil
+	return cm.buildStatus(revocation, pos, cm.GetReplicationPrimary()), nil
 }
 
 // CachedConsensusStatus builds a ConsensusStatus from the in-memory term cache and
@@ -241,7 +247,7 @@ func (cm *ConsensusManager) ConsensusStatus(ctx context.Context) (*clustermetada
 // naming this pooler leader, regardless of the rule store: there is no
 // coordinator to write a rule, and every caller of this method (routing-role
 // derivation, the postgres monitor, the consensus RPCs) must agree that this
-// pooler is the leader. InconsistentConsensusStatus does the same.
+// pooler is the leader. StatusForReport does the same.
 func (cm *ConsensusManager) CachedConsensusStatus() *clustermetadatapb.ConsensusStatus {
 	if cm.staticLeader {
 		return staticLeaderStatus(cm.id)
@@ -250,7 +256,7 @@ func (cm *ConsensusManager) CachedConsensusStatus() *clustermetadatapb.Consensus
 	if pos == nil {
 		return nil
 	}
-	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos)
+	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos, cm.GetReplicationPrimary())
 }
 
 // StartsAsPrimary reports whether postgres should be started as a primary
@@ -340,37 +346,65 @@ func staticLeaderStatus(id *clustermetadatapb.ID) *clustermetadatapb.ConsensusSt
 	}
 }
 
-// InconsistentConsensusStatus builds a ConsensusStatus from a fresh postgres
-// position read without holding the action lock; it may observe partially-updated
-// state during a concurrent Recruit, so it is suitable for observability only.
-// Returns an error if postgres is unreachable.
+// BeginPromote marks a Promote as running until the returned func is called.
+// Call it before Promote records its rule.
+func (cm *ConsensusManager) BeginPromote() (end func()) {
+	cm.setPromoteRunning(true)
+	return func() { cm.setPromoteRunning(false) }
+}
+
+func (cm *ConsensusManager) setPromoteRunning(running bool) {
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
+	cm.promoteRunning = running
+}
+
+// StatusForReport returns the consensus status for a health report and whether
+// a Promote is running. It reads the rule recorded by RPC together with
+// promoteRunning, then the position in the WAL: a successful Promote writes
+// its rule to the WAL before it ends, so in that order, a recorded rule the WAL
+// lacks with no Promote running was abandoned. It prefers a fresh WAL read and
+// falls back to the cached position if postgres is unreachable. It doesn't
+// hold the action lock, so it may see a Recruit half-applied.
 //
 // For a static leader it returns the same fixed rule as CachedConsensusStatus,
 // with the LSN from the fresh read: the rule store still holds only the
 // bootstrap rule (term 0, no leader), since no coordinator writes one, and
 // reporting that would show no leader while this pooler serves writes.
-func (cm *ConsensusManager) InconsistentConsensusStatus(ctx context.Context) (*clustermetadatapb.ConsensusStatus, error) {
-	pos, err := cm.rules.ObservePosition(ctx)
-	if err != nil {
-		return nil, err
+func (cm *ConsensusManager) StatusForReport(ctx context.Context) (status *clustermetadatapb.ConsensusStatus, promoteRunning bool) {
+	cm.mu.Lock()
+	var rp *clustermetadatapb.ReplicationPrimary
+	if cm.replicationPrimary != nil {
+		rp = proto.Clone(cm.replicationPrimary).(*clustermetadatapb.ReplicationPrimary)
 	}
+	promoteRunning = cm.promoteRunning
+	cm.mu.Unlock()
+
+	pos, err := cm.rules.ObservePosition(ctx)
 	if cm.staticLeader {
 		status := staticLeaderStatus(cm.id)
-		status.CurrentPosition.Lsn = pos.GetLsn()
-		return status, nil
+		if err == nil {
+			status.CurrentPosition.Lsn = pos.GetLsn()
+		}
+		return status, promoteRunning
 	}
-	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos), nil
+	if err != nil {
+		if pos = cm.rules.CachedPosition(); pos == nil {
+			return nil, promoteRunning
+		}
+	}
+	return cm.buildStatus(cm.promises.GetInconsistentRevocation(), pos, rp), promoteRunning
 }
 
-// buildStatus assembles a ConsensusStatus from a pre-resolved revocation and
-// position plus the recorded replication primary. Any input may be nil; the
+// buildStatus assembles a ConsensusStatus from a pre-resolved revocation,
+// position and recorded replication primary rp. Any input may be nil; the
 // corresponding field is left unset. Never performs I/O.
 //
 // The published ReplicationPrimary reflects best knowledge from any source: the
 // rule is the max of the observed position's rule and the rule from the most
 // recent SetPrimary/Promote RPC, and the primary is the contact info from that
 // RPC (ObservePosition cannot carry it).
-func (cm *ConsensusManager) buildStatus(revocation *clustermetadatapb.TermRevocation, pos *clustermetadatapb.PoolerPosition) *clustermetadatapb.ConsensusStatus {
+func (cm *ConsensusManager) buildStatus(revocation *clustermetadatapb.TermRevocation, pos *clustermetadatapb.PoolerPosition, rp *clustermetadatapb.ReplicationPrimary) *clustermetadatapb.ConsensusStatus {
 	status := &clustermetadatapb.ConsensusStatus{Id: cm.id}
 	if revocation != nil {
 		status.TermRevocation = revocation
@@ -378,7 +412,7 @@ func (cm *ConsensusManager) buildStatus(revocation *clustermetadatapb.TermRevoca
 	if pos != nil {
 		status.CurrentPosition = pos
 	}
-	if highest := statusReplicationPrimary(pos, cm.GetReplicationPrimary()); highest != nil {
+	if highest := statusReplicationPrimary(pos, rp); highest != nil {
 		status.ReplicationPrimary = highest
 	}
 	if floor := cm.recruitPositionFloorIfOutstanding(pos); floor != nil {

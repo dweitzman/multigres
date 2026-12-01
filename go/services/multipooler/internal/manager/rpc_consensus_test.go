@@ -442,6 +442,11 @@ func TestRecruit(t *testing.T) {
 				// The coordinator reads the availability signals from the response.
 				require.NotNil(t, resp.AvailabilityStatus)
 				require.NotNil(t, resp.AvailabilityStatus.CohortEligibilityStatus)
+				// Multiorch replaces its whole availability status with this one.
+				facts := resp.AvailabilityStatus.GetFacts()
+				require.NotNil(t, facts, "facts are reported")
+				require.NotNil(t, facts.PromoteRunning)
+				assert.False(t, facts.GetPromoteRunning())
 			}
 
 			// Verify persisted state matches expectations regardless of success/failure.
@@ -1364,7 +1369,7 @@ func TestPromoteDropsUnloggedTables(t *testing.T) {
 func TestAvailabilityStatus(t *testing.T) {
 	t.Run("buildAvailabilityStatus publishes cohort eligibility with no leadership status when no resignation is set", func(t *testing.T) {
 		pm := newTestManager(t)
-		av := pm.buildAvailabilityStatus()
+		av := pm.buildAvailabilityStatus(nil)
 		require.NotNil(t, av)
 		assert.Nil(t, av.LeadershipStatus)
 		require.NotNil(t, av.CohortEligibilityStatus)
@@ -1373,7 +1378,7 @@ func TestAvailabilityStatus(t *testing.T) {
 
 	t.Run("resignedLeaderAtTerm set adds a LeadershipStatus alongside cohort eligibility", func(t *testing.T) {
 		pm := newTestManager(t, withResignedLeaderAtTerm(7))
-		av := pm.buildAvailabilityStatus()
+		av := pm.buildAvailabilityStatus(nil)
 		require.NotNil(t, av)
 		require.NotNil(t, av.LeadershipStatus)
 		assert.Equal(t, int64(7), av.LeadershipStatus.LeaderTerm)
@@ -1384,7 +1389,7 @@ func TestAvailabilityStatus(t *testing.T) {
 
 	t.Run("no resignation -> no LeadershipStatus but keeps cohort eligibility", func(t *testing.T) {
 		pm := newTestManager(t)
-		av := pm.buildAvailabilityStatus()
+		av := pm.buildAvailabilityStatus(nil)
 		require.NotNil(t, av)
 		assert.Nil(t, av.LeadershipStatus)
 		require.NotNil(t, av.CohortEligibilityStatus)
@@ -1396,7 +1401,7 @@ func TestAvailabilityStatus(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, pm.consensusMgr.SetCohortEligibility(lockCtx, clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE))
 		pm.actionLock.Release(lockCtx)
-		av := pm.buildAvailabilityStatus()
+		av := pm.buildAvailabilityStatus(nil)
 		require.NotNil(t, av)
 		require.NotNil(t, av.CohortEligibilityStatus)
 		assert.Equal(t, clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE, av.CohortEligibilityStatus.Signal)
@@ -1404,13 +1409,13 @@ func TestAvailabilityStatus(t *testing.T) {
 
 	t.Run("suspectedDivergence is published", func(t *testing.T) {
 		pm := newTestManager(t)
-		assert.False(t, pm.buildAvailabilityStatus().SuspectedDivergence, "defaults to false")
+		assert.False(t, pm.buildAvailabilityStatus(nil).SuspectedDivergence, "defaults to false")
 		lockCtx, err := pm.actionLock.Acquire(t.Context(), "test-seed")
 		require.NoError(t, err)
 		_, err = pm.consensusMgr.SetSuspectedDivergence(lockCtx, true)
 		require.NoError(t, err)
 		pm.actionLock.Release(lockCtx)
-		assert.True(t, pm.buildAvailabilityStatus().SuspectedDivergence, "reflects the in-memory flag")
+		assert.True(t, pm.buildAvailabilityStatus(nil).SuspectedDivergence, "reflects the in-memory flag")
 	})
 }
 
@@ -1560,7 +1565,7 @@ type resignRecordingPgctldClient struct {
 
 func (c *resignRecordingPgctldClient) Restart(ctx context.Context, req *pgctldpb.RestartRequest, opts ...grpc.CallOption) (*pgctldpb.RestartResponse, error) {
 	c.resignedTermAtRestart = c.pm.consensusMgr.ResignedLeaderAtTerm()
-	c.preferenceAtRestart = c.pm.buildAvailabilityStatus().GetIntent().GetLeadershipPreference()
+	c.preferenceAtRestart = c.pm.buildAvailabilityStatus(nil).GetIntent().GetLeadershipPreference()
 	if c.restartHangs {
 		c.restartCalled = true
 		<-ctx.Done()
@@ -1692,7 +1697,7 @@ func TestResignLeadership_PublishOrder(t *testing.T) {
 			if tt.wantRestart {
 				assert.Equal(t, wantPreference, pgctld.preferenceAtRestart, "leadership preference when postgres was restarted")
 			}
-			assert.Equal(t, wantPreference, pm.buildAvailabilityStatus().GetIntent().GetLeadershipPreference(), "leadership preference after resigning")
+			assert.Equal(t, wantPreference, pm.buildAvailabilityStatus(nil).GetIntent().GetLeadershipPreference(), "leadership preference after resigning")
 		})
 	}
 }
