@@ -761,12 +761,14 @@ func TestAppointLeader_TiebreaksByPostgresReadiness(t *testing.T) {
 		"not-yet-ready follower must be directed toward the ready leader")
 }
 
-// TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse covers a planned
-// failover that starts before the resigning leader publishes REQUESTING_DEMOTION:
-// the cohort snapshot the failover starts from has no signal for either pooler,
-// and both recruit at the same WAL position. The leader's Recruit response
-// carries the signal, so the standby is appointed every time rather than the
-// choice being a coin flip.
+// TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse covers a resigning
+// leader tied on WAL position with a standby, whichever source carries its
+// REQUESTING_DEMOTION, so the standby is appointed every time rather than by a
+// coin flip:
+//   - a planned failover that starts before the leader publishes the signal:
+//     only its Recruit response carries it;
+//   - an older (or rolled-back) pooler, whose Recruit response has no
+//     availability status: the cohort snapshot's signal stands.
 func TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse(t *testing.T) {
 	old := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "old"}
 	standby := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "standby"}
@@ -778,7 +780,7 @@ func TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse(t *testing.T) 
 	}
 	const lsn = "0/2000000"
 
-	run := func(t *testing.T) *rpcclient.FakeClient {
+	run := func(t *testing.T, signalInSnapshot, signalInResponse bool) *rpcclient.FakeClient {
 		ctx := context.Background()
 		logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		fakeClient := rpcclient.NewFakeClient()
@@ -800,7 +802,10 @@ func TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse(t *testing.T) 
 			resp := &consensusdatapb.RecruitResponse{
 				ConsensusStatus: &clustermetadatapb.ConsensusStatus{Id: id, CurrentPosition: position},
 			}
-			if id == old {
+			if id == old && signalInSnapshot {
+				mp.AvailabilityStatus = resigningStatus
+			}
+			if id == old && signalInResponse {
 				resp.AvailabilityStatus = resigningStatus
 			}
 			fakeClient.RecruitResponses[topoclient.ComponentIDString(id)] = resp
@@ -812,13 +817,23 @@ func TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse(t *testing.T) 
 		return fakeClient
 	}
 
-	// With the signal missing from the choice, the old leader wins about half
-	// the time, so this many rounds make a pass by luck vanishingly unlikely.
-	for i := range 30 {
-		fakeClient := run(t)
-		_, oldPromoted := fakeClient.PromoteRequests[topoclient.ComponentIDString(old)]
-		require.False(t, oldPromoted, "round %d: the resigning leader was appointed again", i)
-		_, standbyPromoted := fakeClient.PromoteRequests[topoclient.ComponentIDString(standby)]
-		require.True(t, standbyPromoted, "round %d: the standby is appointed", i)
+	for _, tc := range []struct {
+		name                               string
+		signalInSnapshot, signalInResponse bool
+	}{
+		{name: "signal only in the Recruit response", signalInResponse: true},
+		{name: "older pooler: signal only in the snapshot", signalInSnapshot: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// With the signal missing from the choice, the old leader wins about half
+			// the time, so this many rounds make a pass by luck vanishingly unlikely.
+			for i := range 30 {
+				fakeClient := run(t, tc.signalInSnapshot, tc.signalInResponse)
+				_, oldPromoted := fakeClient.PromoteRequests[topoclient.ComponentIDString(old)]
+				require.False(t, oldPromoted, "round %d: the resigning leader was appointed again", i)
+				_, standbyPromoted := fakeClient.PromoteRequests[topoclient.ComponentIDString(standby)]
+				require.True(t, standbyPromoted, "round %d: the standby is appointed", i)
+			}
+		})
 	}
 }

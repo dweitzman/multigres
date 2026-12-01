@@ -61,7 +61,8 @@ func recruitedStatuses(recruits []*consensusdatapb.RecruitResponse) []*clusterme
 }
 
 // recruitedAvailability returns the availability status each recruit reported,
-// keyed by topoclient.ClusterIDString. Poolers that predate the field report none.
+// keyed by topoclient.ClusterIDString. A recruit that reports none (an older
+// pooler) is left out, so the snapshot's status stands for it.
 func recruitedAvailability(recruits []*consensusdatapb.RecruitResponse) map[string]*clustermetadatapb.AvailabilityStatus {
 	out := make(map[string]*clustermetadatapb.AvailabilityStatus, len(recruits))
 	for _, r := range recruits {
