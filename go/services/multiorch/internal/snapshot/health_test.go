@@ -24,7 +24,6 @@ import (
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
-	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 )
 
 func TestLeaderWritesProgressing(t *testing.T) {
@@ -38,11 +37,13 @@ func TestLeaderWritesProgressing(t *testing.T) {
 		Proposal: &clustermetadatapb.ShardRule{RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 6, LeaderSubterm: 0}},
 	}
 
-	leader := func(lastSeen time.Time, status multipoolermanagerdatapb.PostgresStatus) *multiorchdatapb.PoolerHealthState {
+	leader := func(lastSeen time.Time, mode clustermetadatapb.PostgresRecoveryMode) *multiorchdatapb.PoolerHealthState {
 		return &multiorchdatapb.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{},
 			LastSeen:    timestamppb.New(lastSeen),
-			Status:      &multipoolermanagerdatapb.Status{PostgresStatus: status},
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+				RecoveryMode: mode, PromoteRunning: new(false),
+			}},
 		}
 	}
 
@@ -51,30 +52,28 @@ func TestLeaderWritesProgressing(t *testing.T) {
 	})
 
 	t.Run("fresh primary with a decided rule is progressing", func(t *testing.T) {
-		l := leader(now, multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
 		require.True(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("stale observation is not progressing", func(t *testing.T) {
-		l := leader(now.Add(-time.Minute), multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+		l := leader(now.Add(-time.Minute), clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
 		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("never observed is not progressing", func(t *testing.T) {
-		l := &multiorchdatapb.PoolerHealthState{
-			Multipooler: &clustermetadatapb.Multipooler{},
-			Status:      &multipoolermanagerdatapb.Status{PostgresStatus: multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY},
-		}
+		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
+		l.LastSeen = nil
 		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("standby is not progressing even if fresh", func(t *testing.T) {
-		l := leader(now, multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY)
+		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY)
 		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(decided), now, freshness))
 	})
 
 	t.Run("undecided highest position is not progressing", func(t *testing.T) {
-		l := leader(now, multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY)
+		l := leader(now, clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
 		require.False(t, LeaderWritesProgressing(l, commonconsensus.NewRuleTransition(undecided), now, freshness))
 	})
 }

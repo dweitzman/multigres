@@ -55,7 +55,8 @@ func TestRecruitAbandonedAnalyzer_Analyze(t *testing.T) {
 				PostgresReady:  true,
 				PostgresStatus: multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY,
 			},
-			ConsensusStatus: &clustermetadatapb.ConsensusStatus{Id: primaryID, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: ruleLedBy(1, 0)}},
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{RecoveryMode: clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY, PromoteRunning: new(false)}},
+			ConsensusStatus:    &clustermetadatapb.ConsensusStatus{Id: primaryID, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: ruleLedBy(1, 0)}},
 		}
 	}
 

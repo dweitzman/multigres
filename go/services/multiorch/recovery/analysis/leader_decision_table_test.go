@@ -38,15 +38,19 @@ type decisionRow struct {
 }
 
 // observedRows covers a leader multiorch observes, with healthy followers:
-// every situation, postgres state and rule age.
+// every situation, postgres state and rule age. A Promote runs only where the
+// pooler was told to lead, so its states appear only in those situations.
 func observedRows() []decisionRow {
 	var rows []decisionRow
 	for _, sit := range allSituations {
 		for _, pg := range allPostgresStates {
+			if pg.promoteRunning() && !sit.toldToLead() {
+				continue
+			}
 			for _, fresh := range []bool{true, false} {
 				c := healthyLeader()
 				c.situation, c.postgres, c.ruleFresh = sit, pg, fresh
-				rows = append(rows, decisionRow{fmt.Sprintf("situation=%-18s pg=%-20s rule-fresh=%-5t", sit, pg, fresh), c})
+				rows = append(rows, decisionRow{fmt.Sprintf("situation=%-18s pg=%-25s rule-fresh=%-5t", sit, pg, fresh), c})
 			}
 		}
 	}
@@ -80,7 +84,10 @@ func observedWithFollowerRows() []decisionRow {
 			for _, f2 := range allFollowerStates[i:] {
 				c := healthyLeader()
 				c.postgres, c.ruleFresh, c.followers = pg, fresh, [2]followerState{f1, f2}
-				rows = append(rows, decisionRow{fmt.Sprintf("pg=%-20s rule-fresh=%-5t followers=%-15s %-15s", pg, fresh, f1, f2), c})
+				if pg.promoteRunning() {
+					c.situation = sitToldToTakeOver // a Promote runs only after one is told to lead
+				}
+				rows = append(rows, decisionRow{fmt.Sprintf("pg=%-25s rule-fresh=%-5t followers=%-15s %-15s", pg, fresh, f1, f2), c})
 			}
 		}
 	}

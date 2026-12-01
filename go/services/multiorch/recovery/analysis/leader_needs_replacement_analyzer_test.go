@@ -191,21 +191,51 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 			h.LastPostgresReadyTime = timestamppb.New(at)
 		}
 	}
-	setLeaderPromoting := func(sa *snapshot.Shard) {
-		{
-			h := sa.IntendedLeaderHealth()
-			h.Status.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
+	// setLeaderPostgres reports the leader's postgres as a current pooler does:
+	// legacy in Status, the recovery mode as a fact.
+	setLeaderPostgres := func(sa *snapshot.Shard, legacy multipoolermanagerdatapb.PostgresStatus, mode clustermetadatapb.PostgresRecoveryMode) {
+		h := sa.IntendedLeaderHealth()
+		h.Status.PostgresStatus = legacy
+		if h.AvailabilityStatus == nil {
+			h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
 		}
+		if h.AvailabilityStatus.Facts == nil {
+			h.AvailabilityStatus.Facts = &clustermetadatapb.AvailabilityFacts{PromoteRunning: new(false)}
+		}
+		h.AvailabilityStatus.Facts.RecoveryMode = mode
+	}
+	// setLeaderToldToLead models a leader Promote has told about the intended rule
+	// by RPC, before the rule reaches its WAL; running says whether that Promote
+	// is still running.
+	setLeaderToldToLead := func(sa *snapshot.Shard, running bool) {
+		h := sa.IntendedLeaderHealth()
+		h.ConsensusStatus = &clustermetadatapb.ConsensusStatus{
+			Id: leaderID,
+			ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{
+				Position: proto.Clone(sa.HighestIntendedRule().Position()).(*clustermetadatapb.RulePosition),
+			},
+		}
+		if h.AvailabilityStatus == nil {
+			h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
+		}
+		if h.AvailabilityStatus.Facts == nil {
+			h.AvailabilityStatus.Facts = &clustermetadatapb.AvailabilityFacts{}
+		}
+		h.AvailabilityStatus.Facts.PromoteRunning = new(running)
+	}
+	// setLeaderPromoting models pg_promote running inside Promote.
+	setLeaderPromoting := func(sa *snapshot.Shard) {
+		setLeaderPostgres(sa, multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING,
+			clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY)
+		setLeaderToldToLead(sa, true)
 	}
 
 	// setLeaderPGStandby marks the leader's postgres as genuinely in recovery (a
 	// STANDBY: pg_is_in_recovery() = true), i.e. a rule-designated leader whose
 	// postgres never left recovery and cannot accept writes.
 	setLeaderPGStandby := func(sa *snapshot.Shard) {
-		{
-			h := sa.IntendedLeaderHealth()
-			h.Status.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
-		}
+		setLeaderPostgres(sa, multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY,
+			clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY)
 	}
 
 	// setLeaderResigned marks the leader as voluntarily wanting replacement via its

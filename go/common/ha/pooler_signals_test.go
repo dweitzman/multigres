@@ -236,3 +236,144 @@ func poolerWithAvailability(r PoolerReport, av *clustermetadatapb.AvailabilitySt
 	r.Availability = av
 	return r
 }
+
+func TestLeaderWriteBlocker(t *testing.T) {
+	self := &clustermetadatapb.ID{Name: "mp1"}
+	other := &clustermetadatapb.ID{Name: "mp2"}
+	rule := func(term int64, leader *clustermetadatapb.ID) *clustermetadatapb.ShardRule {
+		return &clustermetadatapb.ShardRule{LeaderId: leader, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: term}}
+	}
+	const (
+		standby = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
+		primary = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY
+		unknown = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_UNKNOWN
+	)
+	// running and idle are what current poolers report; older poolers report
+	// nothing (nil).
+	running, idle := new(true), new(false)
+	report := func(wal, rpc *clustermetadatapb.RulePosition, pg clustermetadatapb.PostgresRecoveryMode, promoteRunning *bool) PoolerReport {
+		cs := &clustermetadatapb.ConsensusStatus{Id: self, CurrentPosition: &clustermetadatapb.PoolerPosition{Position: wal}}
+		if rpc != nil {
+			cs.ReplicationPrimary = &clustermetadatapb.ReplicationPrimary{Position: rpc}
+		}
+		return PoolerReport{
+			Consensus: cs,
+			Availability: &clustermetadatapb.AvailabilityStatus{Facts: &clustermetadatapb.AvailabilityFacts{
+				RecoveryMode: pg, PromoteRunning: promoteRunning,
+			}},
+		}
+	}
+	otherLeads := &clustermetadatapb.RulePosition{Decision: rule(5, other)}
+	selfLeads := &clustermetadatapb.RulePosition{Decision: rule(5, self)}
+	selfProposed := &clustermetadatapb.RulePosition{Decision: rule(4, self), Proposal: rule(5, self)}
+	// As the coordinator sends it: the outgoing decision plus the new proposal.
+	toldToLead := &clustermetadatapb.RulePosition{Decision: rule(5, other), Proposal: rule(6, self)}
+	// A leader's own rule change, e.g. adding a cohort member: same term and
+	// leader, next subterm.
+	cohortChange := &clustermetadatapb.RulePosition{
+		Decision: rule(5, self),
+		Proposal: &clustermetadatapb.ShardRule{LeaderId: self, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 5, LeaderSubterm: 1}},
+	}
+
+	tests := []struct {
+		name string
+		r    PoolerReport
+		want WriteBlocker
+	}{
+		{"nothing reported", PoolerReport{}, WriteBlockerNone},
+		{"leader, postgres a primary", report(selfLeads, nil, primary, idle), WriteBlockerNone},
+		// Unknown postgres (down, starting, unreachable) is a readiness question,
+		// judged elsewhere.
+		{"leader, postgres unknown", report(selfLeads, nil, unknown, idle), WriteBlockerNone},
+
+		{"rule in its WAL, postgres a standby", report(selfLeads, nil, standby, idle), WriteBlockerPostgresStandby},
+		// Only a primary writes a proposal, so this Promote ended after pg_promote
+		// and postgres was then demoted; nothing will decide the proposal.
+		{"proposal in its WAL, no Promote running, postgres a standby", report(selfProposed, nil, standby, idle), WriteBlockerPromotionAbandoned},
+		// Held, bounded by the grace, like any running Promote.
+		{"proposal in its WAL, Promote running, postgres a standby", report(selfProposed, nil, standby, running), WriteBlockerPromoting},
+
+		{"told to lead, Promote running", report(otherLeads, toldToLead, standby, running), WriteBlockerPromoting},
+		{"told to lead, no Promote running", report(otherLeads, toldToLead, standby, idle), WriteBlockerPromotionAbandoned},
+		{"re-promoted at a higher term", report(selfLeads, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, primary, running), WriteBlockerPromoting},
+		{"proposal in its WAL, Promote running", report(toldToLead, toldToLead, primary, running), WriteBlockerPromoting},
+		// Postgres promoted; the rule waits on followers, which the
+		// quorum-progress checks judge.
+		{"proposal in its WAL, no Promote running, postgres a primary", report(toldToLead, toldToLead, primary, idle), WriteBlockerNone},
+		{"own rule change waiting on followers", report(cohortChange, nil, primary, idle), WriteBlockerNone},
+		// Nothing will write a rule that is only recorded once Promote ends.
+		{"told to lead, rule never written, postgres a primary", report(otherLeads, toldToLead, primary, idle), WriteBlockerPromotionAbandoned},
+		{"decided in its WAL", report(&clustermetadatapb.RulePosition{Decision: rule(6, self)}, &clustermetadatapb.RulePosition{Decision: rule(6, self)}, primary, idle), WriteBlockerNone},
+
+		// Older poolers report PROMOTING only during pg_promote and never
+		// promote_running, so they are judged as before the fact existed.
+		// multiorch maps an older pooler's PROMOTING to promote_running, with the
+		// recovery mode unknown.
+		{"older pooler during pg_promote", report(otherLeads, toldToLead, unknown, running), WriteBlockerPromoting},
+		{"older pooler after pg_promote, rule not yet written", report(otherLeads, toldToLead, primary, nil), WriteBlockerNone},
+		{"older pooler told to lead, postgres a standby", report(otherLeads, toldToLead, standby, nil), WriteBlockerPostgresStandby},
+
+		{"never told it leads, postgres a standby", report(otherLeads, nil, standby, idle), WriteBlockerPostgresStandby},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, LeaderWriteBlocker(tc.r))
+		})
+	}
+
+	t.Run("the same leader re-promoted at a higher term", func(t *testing.T) {
+		// Recruited for term 6 (its term-5 rule revoked, postgres restarted as a
+		// standby), then told it leads again.
+		r := report(selfLeads, &clustermetadatapb.RulePosition{Decision: rule(5, self), Proposal: rule(6, self)}, standby, running)
+		r.Consensus.TermRevocation = &clustermetadatapb.TermRevocation{
+			RevokedBelowTerm: 6,
+			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
+		}
+		assert.Equal(t, WriteBlockerPromoting, LeaderWriteBlocker(r), "Promote running")
+		r.Availability.Facts.PromoteRunning = idle
+		assert.Equal(t, WriteBlockerPromotionAbandoned, LeaderWriteBlocker(r), "Promote stopped")
+	})
+
+	t.Run("a leader recruited by a coordinator is a standby", func(t *testing.T) {
+		// Recruiting the leader makes its postgres a standby while a coordinator
+		// replaces it.
+		r := report(selfLeads, nil, standby, idle)
+		r.Consensus.TermRevocation = &clustermetadatapb.TermRevocation{
+			RevokedBelowTerm: 6,
+			OutgoingRule:     &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
+		}
+		assert.Equal(t, WriteBlockerPostgresStandby, LeaderWriteBlocker(r))
+	})
+}
+
+func TestLeaderCanWrite(t *testing.T) {
+	self := &clustermetadatapb.ID{Name: "mp1"}
+	leads := &clustermetadatapb.ConsensusStatus{Id: self, CurrentPosition: &clustermetadatapb.PoolerPosition{
+		Position: &clustermetadatapb.RulePosition{Decision: &clustermetadatapb.ShardRule{
+			LeaderId: self, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
+		}},
+	}}
+	report := func(pg clustermetadatapb.PostgresRecoveryMode) PoolerReport {
+		return PoolerReport{Consensus: leads, Availability: &clustermetadatapb.AvailabilityStatus{
+			Facts: &clustermetadatapb.AvailabilityFacts{RecoveryMode: pg, PromoteRunning: new(false)},
+		}}
+	}
+	assert.True(t, LeaderCanWrite(report(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)))
+	assert.False(t, LeaderCanWrite(report(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY)))
+	assert.False(t, LeaderCanWrite(report(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_UNKNOWN)), "not known to be a primary")
+
+	promoting := report(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
+	promoting.Consensus = &clustermetadatapb.ConsensusStatus{Id: self, ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{
+		Position: &clustermetadatapb.RulePosition{Decision: &clustermetadatapb.ShardRule{
+			LeaderId: self, RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 6},
+		}},
+	}}
+	promoting.Availability.Facts.PromoteRunning = new(true)
+	assert.False(t, LeaderCanWrite(promoting), "a Promote still running blocks writes")
+
+	leaving := report(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY)
+	leaving.Availability.CohortEligibilityStatus = &clustermetadatapb.CohortEligibilityStatus{
+		Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
+	}
+	assert.True(t, LeaderCanWrite(leaving), "a leaving leader can still write until it steps down")
+}

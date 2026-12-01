@@ -61,10 +61,20 @@ var leaderInvariants = []leaderInvariant{
 			p := failoverProblem(problems)
 			return p != nil && p.Code == types.ProblemLeaderResigned && p.SkipPreRecheckRefresh
 		},
-		// TODO: check for a step-down before the promotion hold, so a leader that
-		// leaves mid-promotion is replaced at once instead of after the hold.
-		knownBug: func(c leaderCase) bool {
-			return c.stepDown == stepDownIneligible && c.observed && c.postgres == pgPromoting && c.ruleFresh
+	},
+	{
+		name: "a running Promote under a fresh rule is held, not replaced",
+		holds: func(c leaderCase, problems []types.Problem) bool {
+			promoting := c.observed && c.situation.toldToLead() && c.postgres.promoteRunning() && c.ruleFresh &&
+				c.stepDown == stepDownNone && !c.tombstoned
+			return !promoting || (failoverProblem(problems) == nil && hasCode(problems, types.ProblemLeaderPromotionInProgress))
+		},
+	},
+	{
+		name: "a promotion that can't finish is never held",
+		holds: func(c leaderCase, problems []types.Problem) bool {
+			abandoned := c.situation.toldToLead() && !c.postgres.promoteRunning()
+			return !abandoned || !hasCode(problems, types.ProblemLeaderPromotionInProgress)
 		},
 	},
 	{
@@ -92,7 +102,7 @@ var leaderInvariants = []leaderInvariant{
 		// TODO: judge an observed leader by whether it can reach a commit quorum,
 		// not only by its own health, as an unobserved one already is.
 		knownBug: func(c leaderCase) bool {
-			keptOnOwnHealth := c.postgres == pgPrimary || c.postgres == pgPromoting || c.postgres == pgUnresponsiveBriefly
+			keptOnOwnHealth := c.postgres == pgPrimary || c.postgres == pgUnresponsiveBriefly
 			return cohortCutOff(c) && c.observed && keptOnOwnHealth && c.quorumCommit != qcStale
 		},
 	},

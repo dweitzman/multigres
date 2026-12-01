@@ -27,6 +27,12 @@ const RemoteOperationTimeout = 15 * time.Second
 // AppointLeaderAction outer timeout instead (see appoint_leader.go).
 const RuleWriteTimeout = 30 * time.Second
 
+// LeaderAppointmentTimeout bounds a leader appointment: two sequential phases
+// (Recruit, then Promote and SetPrimary together), each up to a rule write, plus
+// margin so the appointment doesn't race its own phases to the deadline. A
+// Promote can't outlast it, so it also bounds how long multiorch waits for one.
+const LeaderAppointmentTimeout = 2*RuleWriteTimeout + 5*time.Second
+
 // PostgresConfigTimeout bounds ALTER SYSTEM and configuration-reload queries.
 // These normally take milliseconds but can exceed 500ms on a loaded CI host.
 const PostgresConfigTimeout = 2 * time.Second

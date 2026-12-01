@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/ha"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	consensusdatapb "github.com/multigres/multigres/go/pb/consensusdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
@@ -48,7 +49,10 @@ func looksAbandoned(cs *clustermetadatapb.ConsensusStatus, av *clustermetadatapb
 
 // TestPromote_ReportsPromoteRunning checks promote_running in the pooler's
 // report through a Promote: set while it runs, on both sides of pg_promote, and
-// clear once it ends, whether it succeeded or failed.
+// clear once it ends, whether it succeeded or failed. It also checks the report
+// against multiorch's interpretation (go/common/ha): an in-flight promotion must
+// never read as a demoted or abandoned leader, which multiorch would answer
+// with a competing recruit.
 func TestPromote_ReportsPromoteRunning(t *testing.T) {
 	selfID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "test-pooler"}
 	otherPooler := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "other-pooler"}
@@ -90,12 +94,20 @@ func TestPromote_ReportsPromoteRunning(t *testing.T) {
 		require.NoError(t, err)
 		return pm
 	}
-	// report is what Status publishes for HA decisions, without querying postgres
-	// for its recovery mode, so the mocks stay reserved for Promote.
-	report := func(ctx context.Context, pm *MultipoolerManager) (*clustermetadatapb.ConsensusStatus, *clustermetadatapb.AvailabilityStatus) {
+	// report is what Status publishes for HA decisions, with postgres's recovery
+	// mode taken from the step rather than queried, so the mocks stay reserved
+	// for Promote.
+	report := func(ctx context.Context, pm *MultipoolerManager, mode clustermetadatapb.PostgresRecoveryMode) (*clustermetadatapb.ConsensusStatus, *clustermetadatapb.AvailabilityStatus) {
 		cs, running := pm.consensusMgr.StatusForReport(ctx)
-		return cs, pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{PromoteRunning: &running})
+		return cs, pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{RecoveryMode: mode, PromoteRunning: &running})
 	}
+	blocker := func(cs *clustermetadatapb.ConsensusStatus, av *clustermetadatapb.AvailabilityStatus) ha.WriteBlocker {
+		return ha.LeaderWriteBlocker(ha.PoolerReport{Consensus: cs, Availability: av})
+	}
+	const (
+		inRecovery = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
+		primary    = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY
+	)
 
 	t.Run("succeeds", func(t *testing.T) {
 		rs := &fakeRuleStore{pos: outgoing()}
@@ -103,24 +115,30 @@ func TestPromote_ReportsPromoteRunning(t *testing.T) {
 		var sawBefore, sawAfter bool
 		rs.beforePromotionHook = func(ctx context.Context) {
 			sawBefore = true
-			cs, av := report(ctx, pm)
+			cs, av := report(ctx, pm, inRecovery)
 			assert.True(t, av.GetFacts().GetPromoteRunning(), "before pg_promote")
 			assert.False(t, looksAbandoned(cs, av), "before pg_promote")
+			assert.Equal(t, ha.WriteBlockerPromoting, blocker(cs, av), "before pg_promote")
 		}
 		rs.afterPromotionHook = func(ctx context.Context) {
 			sawAfter = true
-			cs, av := report(ctx, pm)
+			cs, av := report(ctx, pm, primary)
 			assert.True(t, av.GetFacts().GetPromoteRunning(), "after pg_promote, before the rule write")
 			assert.False(t, looksAbandoned(cs, av), "after pg_promote, before the rule write")
+			assert.Equal(t, ha.WriteBlockerPromoting, blocker(cs, av), "after pg_promote, before the rule write")
 		}
 
 		_, err := pm.Promote(t.Context(), req)
 		require.NoError(t, err)
 		require.True(t, sawBefore && sawAfter, "both promotion hooks should run")
-		cs, av := report(t.Context(), pm)
+		cs, av := report(t.Context(), pm, primary)
 		require.NotNil(t, av.GetFacts().PromoteRunning, "always reported")
 		assert.False(t, av.GetFacts().GetPromoteRunning(), "done")
 		assert.False(t, looksAbandoned(cs, av), "promoted")
+		assert.Equal(t, ha.WriteBlockerNone, blocker(cs, av), "promoted")
+		// Control: once the rule is in its WAL, postgres in recovery is a real demotion.
+		cs, av = report(t.Context(), pm, inRecovery)
+		assert.Equal(t, ha.WriteBlockerPostgresStandby, blocker(cs, av), "demoted after promoting")
 	})
 
 	t.Run("fails before pg_promote", func(t *testing.T) {
@@ -132,9 +150,10 @@ func TestPromote_ReportsPromoteRunning(t *testing.T) {
 		})
 		_, err := pm.Promote(t.Context(), req)
 		require.ErrorContains(t, err, "promote failed: could not write rule")
-		cs, av := report(t.Context(), pm)
+		cs, av := report(t.Context(), pm, inRecovery)
 		assert.False(t, av.GetFacts().GetPromoteRunning())
 		assert.True(t, looksAbandoned(cs, av), "a failed Promote's recorded rule can't finish")
+		assert.Equal(t, ha.WriteBlockerPromotionAbandoned, blocker(cs, av), "multiorch replaces it after a refresh")
 	})
 }
 

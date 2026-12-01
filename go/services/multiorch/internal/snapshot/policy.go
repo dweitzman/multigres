@@ -56,14 +56,19 @@ type AvailabilityPolicy struct {
 	// failover-detection thresholds above.
 	LeaderChangeFreshness time.Duration
 
-	// ConnectReplicasToNewLeaderGrace bounds how long after a leadership rule is created we keep
-	// suppressing failover for a leader that reports it is still promoting. It
-	// exists only to let freshly-promoted leaders' followers reconnect and start
-	// streaming before "are followers vouching?" becomes meaningful. It is bounded
-	// by rule age on purpose: a leader that claims to be promoting indefinitely but
-	// never gains followers cannot make progress, so once this lapses we stop
-	// honoring the claim and let normal detection fail it over.
+	// ConnectReplicasToNewLeaderGrace bounds how long after a leadership rule is
+	// created a follower that isn't streaming from the new leader yet is given to
+	// connect, before "are followers vouching?" becomes meaningful.
 	ConnectReplicasToNewLeaderGrace time.Duration
+
+	// PromoteRunningGrace bounds, by rule age, how long we hold off failover for a
+	// leader whose Promote is still running. A running Promote ends when its
+	// coordinator's deadline does, so this only matters if one hangs past that.
+	//
+	// TODO: judge by progress instead of a fixed bound: hold longer while the
+	// leader and its followers show the promotion advancing, and give up sooner
+	// when no progress can be confirmed.
+	PromoteRunningGrace time.Duration
 
 	// ObservationFreshness bounds how stale a pooler's health snapshot may be
 	// before it stops counting as a trustworthy fact at all. It's the default

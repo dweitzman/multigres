@@ -27,6 +27,12 @@ import (
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
+// toldToLead reports whether, in s, the pooler was told by RPC a rule that makes
+// it leader, as a Promote does before pg_promote. Only then can a Promote run.
+func (s situation) toldToLead() bool {
+	return s == sitToldToTakeOver || s == sitTakeoverProposed || s == sitRePromoted
+}
+
 // situation is where a leader stands in consensus: its WAL rule, a rule it was
 // told by RPC, a recruit it accepted, and the shard's rule, set together as one
 // consistent scenario.
@@ -84,8 +90,13 @@ type postgresState int
 const (
 	pgPrimary postgresState = iota
 	pgStandby
+	// Promote is running, before pg_promote: postgres is still in recovery.
+	pgPromoteBeforePgPromote
 	// pg_promote is running.
 	pgPromoting
+	// Promote is running, after pg_promote, until postgres accepts connections:
+	// postgres is a primary, and the rule isn't written yet.
+	pgPromoteAfterPgPromote
 	// Running but not answering pg_isready, briefly (within the anti-flap
 	// window since it last answered).
 	pgUnresponsiveBriefly
@@ -95,7 +106,15 @@ const (
 	pgDown
 )
 
-var allPostgresStates = []postgresState{pgPrimary, pgStandby, pgPromoting, pgUnresponsiveBriefly, pgUnresponsive, pgDown}
+var allPostgresStates = []postgresState{
+	pgPrimary, pgStandby, pgPromoteBeforePgPromote, pgPromoting, pgPromoteAfterPgPromote,
+	pgUnresponsiveBriefly, pgUnresponsive, pgDown,
+}
+
+// promoteRunning reports whether p is a state of a running Promote.
+func (p postgresState) promoteRunning() bool {
+	return p == pgPromoteBeforePgPromote || p == pgPromoting || p == pgPromoteAfterPgPromote
+}
 
 func (p postgresState) String() string {
 	switch p {
@@ -103,8 +122,12 @@ func (p postgresState) String() string {
 		return "primary"
 	case pgStandby:
 		return "standby"
+	case pgPromoteBeforePgPromote:
+		return "promote-before-pg-promote"
 	case pgPromoting:
 		return "promoting"
+	case pgPromoteAfterPgPromote:
+		return "promote-after-pg-promote"
 	case pgUnresponsiveBriefly:
 		return "unresponsive-briefly"
 	case pgUnresponsive:
@@ -197,7 +220,7 @@ type leaderCase struct {
 	observed     bool // multiorch holds a fresh report from the leader
 	situation    situation
 	postgres     postgresState
-	ruleFresh    bool // the shard's highest rule is younger than the follower connect grace
+	ruleFresh    bool // the shard's highest rule is younger than the follower connect grace and the promotion grace (else older than both)
 	followers    [2]followerState
 	quorumCommit quorumCommit
 	walArriving  bool // streaming followers report WAL arriving from the leader just now

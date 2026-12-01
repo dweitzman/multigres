@@ -10,90 +10,94 @@
 # of the 3 members.
 
 ## An observed leader with healthy followers: decided by its own report
-situation=leads              pg=primary              rule-fresh=true  -> keep
-situation=leads              pg=primary              rule-fresh=false -> keep
-situation=leads              pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=leads              pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=leads              pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=leads              pg=promoting            rule-fresh=false -> keep
-situation=leads              pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=leads              pg=unresponsive-briefly rule-fresh=false -> keep
-situation=leads              pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=leads              pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=leads              pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=leads              pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=own-change-pending pg=primary              rule-fresh=true  -> keep
-situation=own-change-pending pg=primary              rule-fresh=false -> keep
-situation=own-change-pending pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=own-change-pending pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=own-change-pending pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=own-change-pending pg=promoting            rule-fresh=false -> keep
-situation=own-change-pending pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=own-change-pending pg=unresponsive-briefly rule-fresh=false -> keep
-situation=own-change-pending pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=own-change-pending pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=own-change-pending pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=own-change-pending pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=told-to-take-over  pg=primary              rule-fresh=true  -> keep
-situation=told-to-take-over  pg=primary              rule-fresh=false -> keep
-situation=told-to-take-over  pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=told-to-take-over  pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=told-to-take-over  pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=told-to-take-over  pg=promoting            rule-fresh=false -> keep
-situation=told-to-take-over  pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=told-to-take-over  pg=unresponsive-briefly rule-fresh=false -> keep
-situation=told-to-take-over  pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=told-to-take-over  pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=told-to-take-over  pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=told-to-take-over  pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=takeover-proposed  pg=primary              rule-fresh=true  -> keep
-situation=takeover-proposed  pg=primary              rule-fresh=false -> keep
-situation=takeover-proposed  pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=takeover-proposed  pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=takeover-proposed  pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=takeover-proposed  pg=promoting            rule-fresh=false -> keep
-situation=takeover-proposed  pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=takeover-proposed  pg=unresponsive-briefly rule-fresh=false -> keep
-situation=takeover-proposed  pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=takeover-proposed  pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=takeover-proposed  pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=takeover-proposed  pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=re-promoted        pg=primary              rule-fresh=true  -> keep
-situation=re-promoted        pg=primary              rule-fresh=false -> keep
-situation=re-promoted        pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=re-promoted        pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=re-promoted        pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=re-promoted        pg=promoting            rule-fresh=false -> keep
-situation=re-promoted        pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=re-promoted        pg=unresponsive-briefly rule-fresh=false -> keep
-situation=re-promoted        pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=re-promoted        pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=re-promoted        pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=re-promoted        pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=recruited-by-other pg=primary              rule-fresh=true  -> keep
-situation=recruited-by-other pg=primary              rule-fresh=false -> keep
-situation=recruited-by-other pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=recruited-by-other pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=recruited-by-other pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=recruited-by-other pg=promoting            rule-fresh=false -> keep
-situation=recruited-by-other pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=recruited-by-other pg=unresponsive-briefly rule-fresh=false -> keep
-situation=recruited-by-other pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=recruited-by-other pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=recruited-by-other pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=recruited-by-other pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=never-learned      pg=primary              rule-fresh=true  -> keep
-situation=never-learned      pg=primary              rule-fresh=false -> keep
-situation=never-learned      pg=standby              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=never-learned      pg=standby              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-situation=never-learned      pg=promoting            rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-situation=never-learned      pg=promoting            rule-fresh=false -> keep
-situation=never-learned      pg=unresponsive-briefly rule-fresh=true  -> keep
-situation=never-learned      pg=unresponsive-briefly rule-fresh=false -> keep
-situation=never-learned      pg=unresponsive         rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=never-learned      pg=unresponsive         rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=never-learned      pg=down                 rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-situation=never-learned      pg=down                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=leads              pg=primary                   rule-fresh=true  -> keep
+situation=leads              pg=primary                   rule-fresh=false -> keep
+situation=leads              pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=leads              pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=leads              pg=unresponsive-briefly      rule-fresh=true  -> keep
+situation=leads              pg=unresponsive-briefly      rule-fresh=false -> keep
+situation=leads              pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=leads              pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=leads              pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=leads              pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=own-change-pending pg=primary                   rule-fresh=true  -> keep
+situation=own-change-pending pg=primary                   rule-fresh=false -> keep
+situation=own-change-pending pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=own-change-pending pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=own-change-pending pg=unresponsive-briefly      rule-fresh=true  -> keep
+situation=own-change-pending pg=unresponsive-briefly      rule-fresh=false -> keep
+situation=own-change-pending pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=own-change-pending pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=own-change-pending pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=own-change-pending pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=told-to-take-over  pg=primary                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=primary                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=promote-before-pg-promote rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=told-to-take-over  pg=promote-before-pg-promote rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=told-to-take-over  pg=promoting                 rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=told-to-take-over  pg=promoting                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=told-to-take-over  pg=promote-after-pg-promote  rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=told-to-take-over  pg=promote-after-pg-promote  rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=told-to-take-over  pg=unresponsive-briefly      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=unresponsive-briefly      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=told-to-take-over  pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=primary                   rule-fresh=true  -> keep
+situation=takeover-proposed  pg=primary                   rule-fresh=false -> keep
+situation=takeover-proposed  pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=promote-before-pg-promote rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=takeover-proposed  pg=promote-before-pg-promote rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=takeover-proposed  pg=promoting                 rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=takeover-proposed  pg=promoting                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=takeover-proposed  pg=promote-after-pg-promote  rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=takeover-proposed  pg=promote-after-pg-promote  rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=takeover-proposed  pg=unresponsive-briefly      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=unresponsive-briefly      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=takeover-proposed  pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=primary                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=primary                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=promote-before-pg-promote rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=re-promoted        pg=promote-before-pg-promote rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=re-promoted        pg=promoting                 rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=re-promoted        pg=promoting                 rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=re-promoted        pg=promote-after-pg-promote  rule-fresh=true  -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+situation=re-promoted        pg=promote-after-pg-promote  rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+situation=re-promoted        pg=unresponsive-briefly      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=unresponsive-briefly      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=re-promoted        pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion stopped before finishing
+situation=recruited-by-other pg=primary                   rule-fresh=true  -> keep
+situation=recruited-by-other pg=primary                   rule-fresh=false -> keep
+situation=recruited-by-other pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=recruited-by-other pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=recruited-by-other pg=unresponsive-briefly      rule-fresh=true  -> keep
+situation=recruited-by-other pg=unresponsive-briefly      rule-fresh=false -> keep
+situation=recruited-by-other pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=recruited-by-other pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=recruited-by-other pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=recruited-by-other pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=never-learned      pg=primary                   rule-fresh=true  -> keep
+situation=never-learned      pg=primary                   rule-fresh=false -> keep
+situation=never-learned      pg=standby                   rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=never-learned      pg=standby                   rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+situation=never-learned      pg=unresponsive-briefly      rule-fresh=true  -> keep
+situation=never-learned      pg=unresponsive-briefly      rule-fresh=false -> keep
+situation=never-learned      pg=unresponsive              rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=never-learned      pg=unresponsive              rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=never-learned      pg=down                      rule-fresh=true  -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+situation=never-learned      pg=down                      rule-fresh=false -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
 
 ## A leader multiorch doesn't observe: decided through its followers
 followers=streaming       streaming       rule-fresh=true  -> keep
@@ -140,153 +144,195 @@ followers=not-seen        not-seen        rule-fresh=true  -> keep, alert NoHeal
 followers=not-seen        not-seen        rule-fresh=false -> keep, alert NoHealthyCohortMembers (refresh=true): Shard <shard> has no healthy cohort members: no initialized pooler has a fresh, valid health report, so the leader cannot be judged
 
 ## An observed leader with each pair of follower states
-pg=primary              rule-fresh=false followers=streaming       streaming       -> keep
-pg=primary              rule-fresh=false followers=streaming       stale-keepalive -> keep
-pg=primary              rule-fresh=false followers=streaming       not-streaming   -> keep
-pg=primary              rule-fresh=false followers=streaming       other-primary   -> keep
-pg=primary              rule-fresh=false followers=streaming       ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=streaming       not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=stale-keepalive stale-keepalive -> keep
-pg=primary              rule-fresh=false followers=stale-keepalive not-streaming   -> keep
-pg=primary              rule-fresh=false followers=stale-keepalive other-primary   -> keep
-pg=primary              rule-fresh=false followers=stale-keepalive ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=stale-keepalive not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=not-streaming   not-streaming   -> keep
-pg=primary              rule-fresh=false followers=not-streaming   other-primary   -> keep
-pg=primary              rule-fresh=false followers=not-streaming   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=not-streaming   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=other-primary   other-primary   -> keep
-pg=primary              rule-fresh=false followers=other-primary   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=other-primary   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=primary              rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=standby              rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is in recovery (not a primary)
-pg=standby              rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=standby              rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=standby              rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=promoting            rule-fresh=false followers=streaming       streaming       -> keep
-pg=promoting            rule-fresh=false followers=streaming       stale-keepalive -> keep
-pg=promoting            rule-fresh=false followers=streaming       not-streaming   -> keep
-pg=promoting            rule-fresh=false followers=streaming       other-primary   -> keep
-pg=promoting            rule-fresh=false followers=streaming       ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=streaming       not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=stale-keepalive stale-keepalive -> keep
-pg=promoting            rule-fresh=false followers=stale-keepalive not-streaming   -> keep
-pg=promoting            rule-fresh=false followers=stale-keepalive other-primary   -> keep
-pg=promoting            rule-fresh=false followers=stale-keepalive ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=stale-keepalive not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=not-streaming   not-streaming   -> keep
-pg=promoting            rule-fresh=false followers=not-streaming   other-primary   -> keep
-pg=promoting            rule-fresh=false followers=not-streaming   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=not-streaming   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=other-primary   other-primary   -> keep
-pg=promoting            rule-fresh=false followers=other-primary   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=other-primary   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=promoting            rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=streaming       streaming       -> keep
-pg=unresponsive-briefly rule-fresh=false followers=streaming       stale-keepalive -> keep
-pg=unresponsive-briefly rule-fresh=false followers=streaming       not-streaming   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=streaming       other-primary   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=streaming       ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=streaming       not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=stale-keepalive stale-keepalive -> keep
-pg=unresponsive-briefly rule-fresh=false followers=stale-keepalive not-streaming   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=stale-keepalive other-primary   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=stale-keepalive ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=stale-keepalive not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=not-streaming   not-streaming   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=not-streaming   other-primary   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=not-streaming   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=not-streaming   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=other-primary   other-primary   -> keep
-pg=unresponsive-briefly rule-fresh=false followers=other-primary   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=other-primary   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive-briefly rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
-pg=unresponsive         rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=unresponsive         rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=unresponsive         rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=unresponsive         rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=down                 rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
-pg=down                 rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=down                 rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=down                 rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
-pg=promoting            rule-fresh=true  followers=streaming       streaming       -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=streaming       stale-keepalive -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=streaming       not-streaming   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=streaming       other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=streaming       ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=streaming       not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=stale-keepalive stale-keepalive -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=stale-keepalive not-streaming   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=stale-keepalive other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=stale-keepalive ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=stale-keepalive not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=not-streaming   not-streaming   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=not-streaming   other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=not-streaming   ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=not-streaming   not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=other-primary   other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=other-primary   ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=other-primary   not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=ineligible      ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=ineligible      not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
-pg=promoting            rule-fresh=true  followers=not-seen        not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=primary                   rule-fresh=false followers=streaming       streaming       -> keep
+pg=primary                   rule-fresh=false followers=streaming       stale-keepalive -> keep
+pg=primary                   rule-fresh=false followers=streaming       not-streaming   -> keep
+pg=primary                   rule-fresh=false followers=streaming       other-primary   -> keep
+pg=primary                   rule-fresh=false followers=streaming       ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=streaming       not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=stale-keepalive stale-keepalive -> keep
+pg=primary                   rule-fresh=false followers=stale-keepalive not-streaming   -> keep
+pg=primary                   rule-fresh=false followers=stale-keepalive other-primary   -> keep
+pg=primary                   rule-fresh=false followers=stale-keepalive ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=stale-keepalive not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=not-streaming   not-streaming   -> keep
+pg=primary                   rule-fresh=false followers=not-streaming   other-primary   -> keep
+pg=primary                   rule-fresh=false followers=not-streaming   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=not-streaming   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=other-primary   other-primary   -> keep
+pg=primary                   rule-fresh=false followers=other-primary   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=other-primary   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=primary                   rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=standby                   rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: postgres is a standby
+pg=standby                   rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=standby                   rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=standby                   rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promote-before-pg-promote rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-before-pg-promote rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promote-before-pg-promote rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promote-before-pg-promote rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promoting                 rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promoting                 rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promoting                 rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promoting                 rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promote-after-pg-promote  rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> can't accept writes: promotion still running past the grace period
+pg=promote-after-pg-promote  rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promote-after-pg-promote  rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promote-after-pg-promote  rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=unresponsive-briefly      rule-fresh=false followers=streaming       streaming       -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=streaming       stale-keepalive -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=streaming       not-streaming   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=streaming       other-primary   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=streaming       ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=streaming       not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=stale-keepalive stale-keepalive -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=stale-keepalive not-streaming   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=stale-keepalive other-primary   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=stale-keepalive ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=stale-keepalive not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=not-streaming   not-streaming   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=not-streaming   other-primary   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=not-streaming   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=not-streaming   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=other-primary   other-primary   -> keep
+pg=unresponsive-briefly      rule-fresh=false followers=other-primary   ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=other-primary   not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive-briefly      rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardAtRisk (refresh=true): Shard <shard> could not recover if its leader were lost: cohort members are unreachable
+pg=unresponsive              rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=unresponsive              rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=unresponsive              rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=unresponsive              rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=down                      rule-fresh=false followers=streaming       streaming       -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=streaming       stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=streaming       not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=streaming       other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=streaming       ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=streaming       not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=stale-keepalive stale-keepalive -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=stale-keepalive not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=stale-keepalive other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=stale-keepalive ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=stale-keepalive not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=not-streaming   not-streaming   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=not-streaming   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=not-streaming   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=not-streaming   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=other-primary   other-primary   -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=other-primary   ineligible      -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=other-primary   not-seen        -> replace LeaderUnhealthy (refresh=true): Leader for shard <shard> is reachable but its postgres is unhealthy
+pg=down                      rule-fresh=false followers=ineligible      ineligible      -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=down                      rule-fresh=false followers=ineligible      not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=down                      rule-fresh=false followers=not-seen        not-seen        -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum
+pg=promoting                 rule-fresh=true  followers=streaming       streaming       -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=streaming       stale-keepalive -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=streaming       not-streaming   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=streaming       other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=streaming       ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=streaming       not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=stale-keepalive stale-keepalive -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=stale-keepalive not-streaming   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=stale-keepalive other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=stale-keepalive ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=stale-keepalive not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=not-streaming   not-streaming   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=not-streaming   other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=not-streaming   ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=not-streaming   not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=other-primary   other-primary   -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=other-primary   ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=other-primary   not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=ineligible      ineligible      -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=ineligible      not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+pg=promoting                 rule-fresh=true  followers=not-seen        not-seen        -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
 
 ## A leader that looks healthy: is it still committing writes?
 observed=true  quorum-commit=absent rule-decided=true  wal-arriving=true  -> keep
@@ -316,7 +362,7 @@ observed=false quorum-commit=stale  rule-decided=false wal-arriving=false -> rep
 
 ## Special cases
 leaving (cohort-ineligible), leading a primary -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
-leaving (cohort-ineligible), while promoting -> keep, alert LeaderPromotionInProgress (refresh=true): Leader multipooler-zone1-leader is promoting and the shard accepts no writes until it finishes; failover suppressed (rule age 5s)
+leaving (cohort-ineligible), while promoting -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
 leaving (cohort-ineligible), not observed -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
 requests demotion for its current term -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
 requests demotion for an earlier term -> keep
