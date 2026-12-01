@@ -136,6 +136,7 @@ var (
 	shutDown    edit = func(c *leaderCase) { c.tombstoned = true }
 	noLeader    edit = func(c *leaderCase) { c.noLeader = true }
 	prefersNot  edit = func(c *leaderCase) { c.prefersNot = true }
+	static      edit = func(c *leaderCase) { c.static = true }
 	observer    edit = func(c *leaderCase) { c.observer = true }
 	noRuleYet   edit = func(c *leaderCase) { c.noRuleYet = true }
 	walArriving edit = func(c *leaderCase) { c.walArriving = true }
@@ -236,6 +237,7 @@ func decisionSections() []decisionSection {
 			tc("would rather not lead, as a primary", prefersNot),
 			tc("shut down cleanly", shutDown, unseen),
 			tc("the shard's rule names no leader", noLeader),
+			tc("leads without consensus (minigres), postgres is a standby", static, pg(pgStandby)),
 		}},
 		{"Followers of a healthy leader", []tableCase{
 			tc("one follower hasn't heard from the leader in 1h", followers(fsStreaming, fsStaleKeepalive)),

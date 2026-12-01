@@ -15,6 +15,7 @@ package analysis
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,11 +24,12 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/store"
 )
 
 // Test for primary with postgres down
-func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_PostgresDown(t *testing.T) {
 	ps := store.NewTestCache(t)
 
 	// Primary with PostgresReady: false (postgres is down)
@@ -82,7 +84,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 	// HighestTermDiscoveredPrimaryID should be set even when postgres is down
 	assert.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID())
 	// But PrimaryReachable should be false because postgres is down
-	assert.False(t, intendedLeaderServing(sa), "primary should NOT be serving when postgres is down")
+	assert.False(t, intendedLeaderCanDriveChanges(sa), "primary should NOT be serving when postgres is down")
 }
 
 // TestIntendedLeaderServing_DemotedViaRecruit covers the scenario where a primary is
@@ -90,7 +92,7 @@ func TestIntendedLeaderServing_PostgresDown(t *testing.T) {
 // After restart, PoolerType=REPLICA in the health snapshot and primary_term stays > 0
 // (only SetPrimary clears it). PrimaryReachable must be false so PrimaryIsDead
 // triggers and a new primary can be elected.
-func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_DemotedViaRecruit(t *testing.T) {
 	replica := &multiorchdatapb.PoolerHealthState{
 		Multipooler: &clustermetadatapb.Multipooler{
 			Id: &clustermetadatapb.ID{
@@ -155,7 +157,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID(), "demoted primary should still be tracked (primary term > 0)")
 		assert.Equal(t, "primary", sa.HighestIntendedRule().IntendedLeaderID().Name)
-		assert.False(t, intendedLeaderServing(sa), "demoted primary reporting REPLICA should not be serving")
+		assert.False(t, intendedLeaderCanDriveChanges(sa), "demoted primary reporting REPLICA should not be serving")
 	})
 
 	t.Run("topology type REPLICA, PoolerType REPLICA, primary term > 0 via ConsensusStatus (stale etcd)", func(t *testing.T) {
@@ -200,7 +202,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID(), "stale-topology former primary should be found via ConsensusStatus")
 		assert.Equal(t, "former-primary", sa.HighestIntendedRule().IntendedLeaderID().Name)
-		assert.False(t, intendedLeaderServing(sa), "demoted primary reporting REPLICA should not be serving")
+		assert.False(t, intendedLeaderCanDriveChanges(sa), "demoted primary reporting REPLICA should not be serving")
 	})
 }
 
@@ -209,7 +211,7 @@ func TestIntendedLeaderServing_DemotedViaRecruit(t *testing.T) {
 // as separate fields: a follower can carry a rule naming a leader whose own health
 // state is not in the store. The leader is then identified by consensus but has no
 // health to attach, so Leader is nil and the leader is treated as unreachable.
-func TestIntendedLeaderServing_LeaderAbsentFromStore(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_LeaderAbsentFromStore(t *testing.T) {
 	shardRef := &clustermetadatapb.ShardRef{Database: "db1", TableGroup: "tg1", Shard: "shard1"}
 
 	absentLeaderID := &clustermetadatapb.ID{
@@ -252,13 +254,13 @@ func TestIntendedLeaderServing_LeaderAbsentFromStore(t *testing.T) {
 	require.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID(), "consensus must still identify the leader")
 	assert.Equal(t, "absent-leader", sa.HighestIntendedRule().IntendedLeaderID().Name)
 	assert.Nil(t, sa.IntendedLeaderHealth(), "no health state exists for the named leader")
-	assert.False(t, intendedLeaderServing(sa), "a leader with no health cannot be serving")
+	assert.False(t, intendedLeaderCanDriveChanges(sa), "a leader with no health cannot be serving")
 }
 
 // TestIntendedLeaderServing_HighestRuleLeader verifies that when two primaries transiently
 // coexist (e.g. during failover), the replica's analysis references the one with the higher
 // PrimaryTerm — not an arbitrary one from non-deterministic map iteration.
-func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
+func TestIntendedLeaderCanDriveChanges_HighestRuleLeader(t *testing.T) {
 	ps := store.NewTestCache(t)
 
 	newPrimaryID := &clustermetadatapb.ID{
@@ -303,6 +305,7 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 			PoolerType:    clustermetadatapb.PoolerType_PRIMARY,
 			PostgresReady: true,
 		},
+		AvailabilityStatus: primaryFacts(),
 	}, nil))
 
 	// Stale primary: lower primary term, postgres NOT running (just came back after being killed).
@@ -350,6 +353,47 @@ func TestIntendedLeaderServing_HighestRuleLeader(t *testing.T) {
 	require.NotNil(t, sa.HighestIntendedRule().IntendedLeaderID())
 	assert.Equal(t, "new-primary", sa.HighestIntendedRule().IntendedLeaderID().Name,
 		"should pick primary with highest PrimaryTerm")
-	assert.True(t, intendedLeaderServing(sa),
+	assert.True(t, intendedLeaderCanDriveChanges(sa),
 		"primary must appear reachable when new primary has postgres running")
+}
+
+// TestIntendedLeaderCanDriveChanges_NeedsALeaderThatCanWrite checks that a
+// leader whose postgres answers pg_isready but can't take writes (a Promote
+// still running, or postgres in recovery) doesn't drive leader-led changes.
+func TestIntendedLeaderCanDriveChanges_NeedsALeaderThatCanWrite(t *testing.T) {
+	leaderID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "leader"}
+	priorID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "prior"}
+	rule := func(term int64, leader *clustermetadatapb.ID) *clustermetadatapb.ShardRule {
+		return &clustermetadatapb.ShardRule{RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: term}, LeaderId: leader}
+	}
+	shard := func(facts *clustermetadatapb.AvailabilityFacts, consensus *clustermetadatapb.ConsensusStatus, shardRule *clustermetadatapb.RulePosition) *snapshot.Shard {
+		leader := &multiorchdatapb.PoolerHealthState{
+			Multipooler:        &clustermetadatapb.Multipooler{Id: leaderID},
+			LastSeen:           timestamppb.Now(),
+			Status:             &multipoolermanagerdatapb.Status{PostgresReady: true, PostgresRunning: true},
+			ConsensusStatus:    consensus,
+			AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{Facts: facts},
+		}
+		return newTestShard(&snapshot.Shard{Now: time.Now(), AvailabilityPolicy: DefaultAvailabilityPolicy()}, shardRule, leader)
+	}
+	facts := func(mode clustermetadatapb.PostgresRecoveryMode, promoteRunning bool) *clustermetadatapb.AvailabilityFacts {
+		return &clustermetadatapb.AvailabilityFacts{RecoveryMode: mode, PromoteRunning: new(promoteRunning)}
+	}
+	leads := &clustermetadatapb.RulePosition{Decision: rule(1, leaderID)}
+
+	healthy := shard(primaryFacts().GetFacts(), primaryConsensusStatus(leaderID, 1), leads)
+	assert.True(t, intendedLeaderCanDriveChanges(healthy), "a healthy primary leader")
+
+	// Told by Promote that it leads term 2, which isn't in its WAL yet.
+	toldToLead := &clustermetadatapb.RulePosition{Decision: rule(1, priorID), Proposal: rule(2, leaderID)}
+	promotingStatus := &clustermetadatapb.ConsensusStatus{
+		Id:                 leaderID,
+		CurrentPosition:    &clustermetadatapb.PoolerPosition{Position: &clustermetadatapb.RulePosition{Decision: rule(1, priorID)}},
+		ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{Position: toldToLead},
+	}
+	promoting := shard(facts(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY, true), promotingStatus, toldToLead)
+	assert.False(t, intendedLeaderCanDriveChanges(promoting), "a Promote still running")
+
+	inRecovery := shard(facts(clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY, false), primaryConsensusStatus(leaderID, 1), leads)
+	assert.False(t, intendedLeaderCanDriveChanges(inRecovery), "postgres in recovery")
 }

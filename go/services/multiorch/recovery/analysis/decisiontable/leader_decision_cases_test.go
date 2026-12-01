@@ -211,6 +211,7 @@ type leaderCase struct {
 	stepDown        stepDown
 	prefersNot      bool // the leader declares it would rather not lead (a tie-break only)
 	tombstoned      bool // the leader finished a graceful shutdown
+	static          bool // the leader leads without consensus (minigres)
 	noLeader        bool // the shard's rule has a cohort but names no leader
 	noRuleYet       bool // no pooler holds a rule: the shard was never bootstrapped
 	policy          cohortPolicy
@@ -523,6 +524,9 @@ func buildLeaderCase(c leaderCase) *snapshot.Shard {
 	}
 	if c.observer {
 		sa.Poolers = append(sa.Poolers, caseFollower(len(c.followers), dtObserver, fsStreaming, shardRule, nil, nil, m, c, now))
+	}
+	if c.static {
+		leader.Multipooler.LeadershipMode = clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC
 	}
 	if c.tombstoned {
 		sa.TombstoneIDs = map[topoclient.ComponentID]struct{}{topoclient.ComponentIDString(dtLeader): {}}

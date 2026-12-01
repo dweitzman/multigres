@@ -105,7 +105,7 @@ func (a *ReconcileCohortAction) Execute(ctx context.Context, rechecked types.Rec
 	// A cohort change is leader-led: it's meaningless to compute one from an
 	// outstanding, not-yet-decided proposal (no cohort is settled to add to
 	// or remove from yet). Require a decided rule rather than relying on
-	// LeaderWritesProgressing below to reject this incidentally.
+	// LeaderReadyForRuleWrite below to reject this incidentally.
 	//
 	// TODO: allow non-promotion rule changes to ride along with an
 	// outstanding proposal via propagation, instead of always waiting for
@@ -143,7 +143,7 @@ func (a *ReconcileCohortAction) Execute(ctx context.Context, rechecked types.Rec
 		return mterrors.Wrap(err, "failed to find leader named by consensus rule")
 	}
 
-	if !snapshot.LeaderWritesProgressing(leader.Health(), rechecked.HighestIntendedRule, time.Now(), snapshot.DefaultLeaderWriteFreshness) {
+	if !snapshot.LeaderReadyForRuleWrite(leader.Health(), rechecked.HighestIntendedRule, time.Now(), snapshot.DefaultLeaderWriteFreshness) {
 		return mterrors.Errorf(mtrpcpb.Code_FAILED_PRECONDITION,
 			"leader for shard %s does not look able to commit writes right now", problem.ShardRef)
 	}

@@ -164,30 +164,39 @@ func intendedLeaderShutdownTombstoned(sa *snapshot.Shard, leaderID *clustermetad
 
 // intendedLeaderPostgresReady reports the leader's last-snapshot pg_isready result.
 func intendedLeaderPostgresReady(sa *snapshot.Shard) bool {
+	// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+	// decisions don't read Status.
 	return sa.IntendedLeaderHealth().GetStatus().GetPostgresReady()
 }
 
-// intendedLeaderServing reports whether the leader is a healthy, currently-serving
-// primary suitable to drive a leader-led change (cohort reconcile, replica
-// re-pointing): a recent observation (within the policy's leader-change
-// freshness), postgres accepting connections, and not resigned. This is the Q3
-// gate — not latency-sensitive, so requiring freshness merely defers a
-// non-urgent change when our view of the leader is stale.
+// intendedLeaderCanDriveChanges reports whether the leader should drive a
+// leader-led change (cohort reconcile, replica re-pointing): a recent
+// observation (within the policy's leader-change freshness), postgres accepting
+// connections, not leaving, and able to write (ha.LeaderCanWrite, so not while
+// it is still promoting). Not latency-sensitive, so requiring freshness merely
+// defers a non-urgent change when our view of the leader is stale.
 //
-// It does not check that the leader has installed the intended rule, so a leader
-// still being appointed passes; cohort changes are re-gated by
-// LeaderWritesProgressing when they execute.
-//
-// TODO: also require the leader's recorded position to carry the intended rule.
-func intendedLeaderServing(sa *snapshot.Shard) bool {
+// It does not check that the shard's rule is decided; cohort changes are
+// re-gated by snapshot.LeaderReadyForRuleWrite when they execute.
+func intendedLeaderCanDriveChanges(sa *snapshot.Shard) bool {
+	report := snapshot.Report(sa.IntendedLeaderHealth())
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderChangeFreshness) &&
 		intendedLeaderPostgresReady(sa) &&
-		!ha.LeaderLeaving(snapshot.Report(sa.IntendedLeaderHealth()))
+		!ha.LeaderLeaving(report) &&
+		ha.LeaderCanWrite(report)
+}
+
+// intendedLeaderStatic reports whether the leader leads without consensus
+// (minigres), so there is no one to replace it with.
+func intendedLeaderStatic(sa *snapshot.Shard) bool {
+	return sa.IntendedLeaderHealth().GetMultipooler().GetLeadershipMode() == clustermetadatapb.LeadershipMode_LEADERSHIP_MODE_STATIC
 }
 
 // intendedLeaderPostgresRunning reports whether the leader's last snapshot shows its
 // postgres process alive (may be true even when pg_isready fails, e.g. SIGSTOP).
 func intendedLeaderPostgresRunning(sa *snapshot.Shard) bool {
+	// TODO: read this from AvailabilityFacts once poolers report it there, so HA
+	// decisions don't read Status.
 	return sa.IntendedLeaderHealth().GetStatus().GetPostgresRunning()
 }
 
@@ -264,6 +273,10 @@ func (a *LeaderNeedsReplacementAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Pr
 			fmt.Sprintf("Shard %s has cohort members but no designated leader", sa.ShardRef)), nil
 	}
 
+	if intendedLeaderStatic(sa) {
+		return nil, nil
+	}
+
 	// The leader's own statement that it is leaving is conclusive, even while
 	// it is promoting. The SHUTDOWN tombstone is the durable fallback for when
 	// that statement is lost.
@@ -290,7 +303,7 @@ func (a *LeaderNeedsReplacementAnalyzer) Analyze(sa *snapshot.Shard) ([]types.Pr
 	}
 
 	// Judge the leader's health: healthy, must-replace (with a cause), or inconclusive.
-	cause, description, inconclusive := a.leaderReplacementCause(sa, intendedCohort, intendedLeaderID, leaderLive, policy)
+	cause, description, inconclusive := a.leaderHealthCause(sa, intendedCohort, intendedLeaderID, leaderLive, policy)
 
 	switch {
 	case inconclusive:
@@ -440,12 +453,12 @@ func (a *LeaderNeedsReplacementAnalyzer) promotionInProgressProblem(sa *snapshot
 	}}
 }
 
-// leaderReplacementCause returns one of three verdicts: healthy (cause=="",
+// leaderHealthCause returns one of three verdicts: healthy (cause=="",
 // inconclusive==false), replace (cause!=""), or inconclusive (cause=="",
 // inconclusive==true — can neither confirm healthy nor conclusively convict; the
 // caller must NOT treat it as healthy). The cause follows the first-hand vs
 // observer-derived principle (see the leader problem docs in the types package).
-func (a *LeaderNeedsReplacementAnalyzer) leaderReplacementCause(
+func (a *LeaderNeedsReplacementAnalyzer) leaderHealthCause(
 	sa *snapshot.Shard,
 	cohort []*clustermetadatapb.ID,
 	leaderID *clustermetadatapb.ID,
