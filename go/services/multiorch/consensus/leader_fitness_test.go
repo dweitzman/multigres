@@ -181,6 +181,37 @@ func TestSelectFittestLeader(t *testing.T) {
 		assert.True(t, sawA && sawB, "both tied candidates must be reachable, not just one")
 	})
 
+	t.Run("a REQUESTING_DEMOTION alone doesn't count against a pooler that declares intent", func(t *testing.T) {
+		// A leader that drifted into recovery publishes REQUESTING_DEMOTION but no
+		// preference: it is an ordinary candidate and may be re-promoted.
+		driftedID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "drifted"}
+		peerID := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "peer"}
+		drifted := &clustermetadatapb.ConsensusStatus{Id: driftedID}
+		peer := &clustermetadatapb.ConsensusStatus{Id: peerID}
+		healthByID := map[string]*multiorchdatapb.PoolerHealthState{
+			topoclient.ClusterIDString(driftedID): {
+				Status: &multipoolermanagerdatapb.Status{PostgresReady: true},
+				AvailabilityStatus: &clustermetadatapb.AvailabilityStatus{
+					LeadershipStatus: &clustermetadatapb.LeadershipStatus{
+						LeaderTerm: 5,
+						Signal:     clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION,
+					},
+					Intent: &clustermetadatapb.AvailabilityIntent{},
+				},
+			},
+			topoclient.ClusterIDString(peerID): {
+				Status: &multipoolermanagerdatapb.Status{PostgresReady: true},
+			},
+		}
+		var sawDrifted, sawPeer bool
+		for seed := range 20 {
+			got := selectFittestLeader([]*clustermetadatapb.ConsensusStatus{drifted, peer}, healthByID, rand.New(rand.NewPCG(uint64(seed), uint64(seed))))
+			sawDrifted = sawDrifted || got == drifted
+			sawPeer = sawPeer || got == peer
+		}
+		assert.True(t, sawDrifted && sawPeer, "the drifted leader ties with its peer")
+	})
+
 	t.Run("a declared PREFER_NOT loses to a tied peer", func(t *testing.T) {
 		// A switchover publishes the preference before the old leader's postgres
 		// leaves primary mode, so a failover sees it from the start.
