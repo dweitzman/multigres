@@ -124,13 +124,14 @@ func (c *Coordinator) runFailover(ctx context.Context, cohort []*multiorchdatapb
 	}
 
 	poolerByID, healthByID := buildCohortMaps(cohort)
+	health := newRecruitHealth(healthByID)
 	rng := rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64()))
 	buildProposal := func(r commonconsensus.RecruitmentResult) (*consensusdatapb.CoordinatorProposal, error) {
 		candidates, err := failoverCandidates(r)
 		if err != nil {
 			return nil, err
 		}
-		leader := selectFittestLeader(candidates, healthByID, rng)
+		leader := selectFittestLeader(candidates, health.snapshot(), rng)
 		return buildFailoverProposal(r, leader, poolerByID)
 	}
 	tryBuildProposal := func(rev *clustermetadatapb.TermRevocation, statuses []*clustermetadatapb.ConsensusStatus) (*consensusdatapb.CoordinatorProposal, error) {
@@ -139,7 +140,9 @@ func (c *Coordinator) runFailover(ctx context.Context, cohort []*multiorchdatapb
 	checkProposalPossible := func(rev *clustermetadatapb.TermRevocation, statuses []*clustermetadatapb.ConsensusStatus) error {
 		return commonconsensus.CheckProposalPossible(rev, statuses, buildProposal)
 	}
-	if err := c.newRuleChange(reason, tryBuildProposal, checkProposalPossible).Run(ctx, cohort, revocation); err != nil {
+	ruleChange := c.newRuleChange(reason, tryBuildProposal, checkProposalPossible)
+	ruleChange.onRecruit = health.observe
+	if err := ruleChange.Run(ctx, cohort, revocation); err != nil {
 		if len(ineligible) > 0 {
 			return mterrors.Wrapf(err, "failover excluded ineligible members %v", ineligible)
 		}

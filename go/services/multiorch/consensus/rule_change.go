@@ -42,6 +42,11 @@ type coordinatorLedRuleChange struct {
 	reason                string
 	tryBuildProposal      func(*clustermetadatapb.TermRevocation, []*clustermetadatapb.ConsensusStatus) (*consensusdatapb.CoordinatorProposal, error)
 	checkProposalPossible func(*clustermetadatapb.TermRevocation, []*clustermetadatapb.ConsensusStatus) error
+
+	// onRecruit, when set, receives the availability status a pooler reports in
+	// its Recruit response. It runs on the Recruit goroutines, before the
+	// recruit result reaches tryBuildProposal, and must be safe for concurrent use.
+	onRecruit func(*clustermetadatapb.ID, *clustermetadatapb.AvailabilityStatus)
 }
 
 func (c *Coordinator) newRuleChange(
@@ -335,6 +340,9 @@ func (r *coordinatorLedRuleChange) recruit(
 		return nil
 	default:
 		cs := resp.GetConsensusStatus()
+		if r.onRecruit != nil {
+			r.onRecruit(p.Multipooler.Id, resp.GetAvailabilityStatus())
+		}
 		r.coordinator.logger.InfoContext(ctx, "recruited pooler",
 			"pooler", p.Multipooler.Id.Name,
 			"lsn", cs.GetCurrentPosition().GetLsn())
