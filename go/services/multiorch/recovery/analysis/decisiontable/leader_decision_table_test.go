@@ -137,6 +137,7 @@ var (
 	unseen      edit = func(c *leaderCase) { c.leaderReportAge = neverSeen }
 	shutDown    edit = func(c *leaderCase) { c.tombstoned = true }
 	noLeader    edit = func(c *leaderCase) { c.noLeader = true }
+	prefersNot  edit = func(c *leaderCase) { c.prefersNot = true }
 	observer    edit = func(c *leaderCase) { c.observer = true }
 	noRuleYet   edit = func(c *leaderCase) { c.noRuleYet = true }
 	walArriving edit = func(c *leaderCase) { c.walArriving = true }
@@ -223,6 +224,7 @@ func decisionSections() []decisionSection {
 			tc("asks to step down", stepping(stepDownRequested)),
 			tc("asks to step down, postgres isn't running", stepping(stepDownRequested), pg(pgDown)),
 			tc("asks to step down as leader of an earlier term", stepping(stepDownRequestedEarlierTerm)),
+			tc("would rather not lead, as a primary", prefersNot),
 			tc("shut down cleanly", shutDown, unseen),
 			tc("the shard's rule names no leader", noLeader),
 		}},

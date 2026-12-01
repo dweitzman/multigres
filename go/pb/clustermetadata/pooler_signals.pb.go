@@ -106,6 +106,59 @@ func (LeadershipSignal) EnumDescriptor() ([]byte, []int) {
 	return file_pooler_signals_proto_rawDescGZIP(), []int{0}
 }
 
+// LeadershipPreference is a pooler's declared preference about being chosen as
+// leader of a future term. Unlike LeadershipSignal it is not a request to act:
+// a coordinator uses it only to break ties between equally caught-up candidates.
+type LeadershipPreference int32
+
+const (
+	// No preference.
+	LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED LeadershipPreference = 0
+	// The pooler currently would rather another candidate lead. The pooler decides
+	// how long that lasts: a planned switchover, for example, prefers not to lead
+	// until a rule names another leader.
+	LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT LeadershipPreference = 1
+)
+
+// Enum value maps for LeadershipPreference.
+var (
+	LeadershipPreference_name = map[int32]string{
+		0: "LEADERSHIP_PREFERENCE_UNSPECIFIED",
+		1: "LEADERSHIP_PREFERENCE_PREFER_NOT",
+	}
+	LeadershipPreference_value = map[string]int32{
+		"LEADERSHIP_PREFERENCE_UNSPECIFIED": 0,
+		"LEADERSHIP_PREFERENCE_PREFER_NOT":  1,
+	}
+)
+
+func (x LeadershipPreference) Enum() *LeadershipPreference {
+	p := new(LeadershipPreference)
+	*p = x
+	return p
+}
+
+func (x LeadershipPreference) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LeadershipPreference) Descriptor() protoreflect.EnumDescriptor {
+	return file_pooler_signals_proto_enumTypes[1].Descriptor()
+}
+
+func (LeadershipPreference) Type() protoreflect.EnumType {
+	return &file_pooler_signals_proto_enumTypes[1]
+}
+
+func (x LeadershipPreference) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LeadershipPreference.Descriptor instead.
+func (LeadershipPreference) EnumDescriptor() ([]byte, []int) {
+	return file_pooler_signals_proto_rawDescGZIP(), []int{1}
+}
+
 // CohortEligibilitySignal describes a pooler's self-reported willingness to
 // be a member of the consensus cohort. 0 (UNKNOWN) means the field was not
 // intentionally set; coordinators should treat that the same as ELIGIBLE for
@@ -147,11 +200,11 @@ func (x CohortEligibilitySignal) String() string {
 }
 
 func (CohortEligibilitySignal) Descriptor() protoreflect.EnumDescriptor {
-	return file_pooler_signals_proto_enumTypes[1].Descriptor()
+	return file_pooler_signals_proto_enumTypes[2].Descriptor()
 }
 
 func (CohortEligibilitySignal) Type() protoreflect.EnumType {
-	return &file_pooler_signals_proto_enumTypes[1]
+	return &file_pooler_signals_proto_enumTypes[2]
 }
 
 func (x CohortEligibilitySignal) Number() protoreflect.EnumNumber {
@@ -160,7 +213,7 @@ func (x CohortEligibilitySignal) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use CohortEligibilitySignal.Descriptor instead.
 func (CohortEligibilitySignal) EnumDescriptor() ([]byte, []int) {
-	return file_pooler_signals_proto_rawDescGZIP(), []int{1}
+	return file_pooler_signals_proto_rawDescGZIP(), []int{2}
 }
 
 // LeadershipStatus is published only by nodes that are or have been the consensus leader.
@@ -252,8 +305,10 @@ type AvailabilityStatus struct {
 	// suspected divergence may be slower to endorse a new rule proposal because it
 	// needs to stop, run pg_rewind, and restart.
 	SuspectedDivergence bool `protobuf:"varint,3,opt,name=suspected_divergence,json=suspectedDivergence,proto3" json:"suspected_divergence,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// What the pooler wants.
+	Intent        *AvailabilityIntent `protobuf:"bytes,4,opt,name=intent,proto3" json:"intent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AvailabilityStatus) Reset() {
@@ -307,6 +362,64 @@ func (x *AvailabilityStatus) GetSuspectedDivergence() bool {
 	return false
 }
 
+func (x *AvailabilityStatus) GetIntent() *AvailabilityIntent {
+	if x != nil {
+		return x.Intent
+	}
+	return nil
+}
+
+// AvailabilityIntent is what a pooler wants. Each field documents its strength:
+// whether it only orders candidates, excludes the pooler, or asks the
+// coordinator to act.
+type AvailabilityIntent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Whether this pooler wants to lead a future term. Strength: orders
+	// candidates that tie on WAL position; it never starts a failover and never
+	// excludes a candidate that is the only viable one. UNSPECIFIED (no
+	// preference) when absent, including from older poolers.
+	LeadershipPreference LeadershipPreference `protobuf:"varint,1,opt,name=leadership_preference,json=leadershipPreference,proto3,enum=clustermetadata.LeadershipPreference" json:"leadership_preference,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *AvailabilityIntent) Reset() {
+	*x = AvailabilityIntent{}
+	mi := &file_pooler_signals_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AvailabilityIntent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AvailabilityIntent) ProtoMessage() {}
+
+func (x *AvailabilityIntent) ProtoReflect() protoreflect.Message {
+	mi := &file_pooler_signals_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AvailabilityIntent.ProtoReflect.Descriptor instead.
+func (*AvailabilityIntent) Descriptor() ([]byte, []int) {
+	return file_pooler_signals_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *AvailabilityIntent) GetLeadershipPreference() LeadershipPreference {
+	if x != nil {
+		return x.LeadershipPreference
+	}
+	return LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED
+}
+
 // CohortEligibilityStatus carries the pooler's cohort-eligibility signal.
 // Unlike LeadershipStatus there is no per-term gating: eligibility is a
 // current preference, not tied to a specific epoch. Staleness comes from the
@@ -320,7 +433,7 @@ type CohortEligibilityStatus struct {
 
 func (x *CohortEligibilityStatus) Reset() {
 	*x = CohortEligibilityStatus{}
-	mi := &file_pooler_signals_proto_msgTypes[2]
+	mi := &file_pooler_signals_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +445,7 @@ func (x *CohortEligibilityStatus) String() string {
 func (*CohortEligibilityStatus) ProtoMessage() {}
 
 func (x *CohortEligibilityStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_pooler_signals_proto_msgTypes[2]
+	mi := &file_pooler_signals_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +458,7 @@ func (x *CohortEligibilityStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CohortEligibilityStatus.ProtoReflect.Descriptor instead.
 func (*CohortEligibilityStatus) Descriptor() ([]byte, []int) {
-	return file_pooler_signals_proto_rawDescGZIP(), []int{2}
+	return file_pooler_signals_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CohortEligibilityStatus) GetSignal() CohortEligibilitySignal {
@@ -363,17 +476,23 @@ const file_pooler_signals_proto_rawDesc = "" +
 	"\x10LeadershipStatus\x12\x1f\n" +
 	"\vleader_term\x18\x01 \x01(\x03R\n" +
 	"leaderTerm\x129\n" +
-	"\x06signal\x18\x02 \x01(\x0e2!.clustermetadata.LeadershipSignalR\x06signal\"\xfd\x01\n" +
+	"\x06signal\x18\x02 \x01(\x0e2!.clustermetadata.LeadershipSignalR\x06signal\"\xba\x02\n" +
 	"\x12AvailabilityStatus\x12N\n" +
 	"\x11leadership_status\x18\x01 \x01(\v2!.clustermetadata.LeadershipStatusR\x10leadershipStatus\x12d\n" +
 	"\x19cohort_eligibility_status\x18\x02 \x01(\v2(.clustermetadata.CohortEligibilityStatusR\x17cohortEligibilityStatus\x121\n" +
-	"\x14suspected_divergence\x18\x03 \x01(\bR\x13suspectedDivergence\"[\n" +
+	"\x14suspected_divergence\x18\x03 \x01(\bR\x13suspectedDivergence\x12;\n" +
+	"\x06intent\x18\x04 \x01(\v2#.clustermetadata.AvailabilityIntentR\x06intent\"p\n" +
+	"\x12AvailabilityIntent\x12Z\n" +
+	"\x15leadership_preference\x18\x01 \x01(\x0e2%.clustermetadata.LeadershipPreferenceR\x14leadershipPreference\"[\n" +
 	"\x17CohortEligibilityStatus\x12@\n" +
 	"\x06signal\x18\x01 \x01(\x0e2(.clustermetadata.CohortEligibilitySignalR\x06signal*z\n" +
 	"\x10LeadershipSignal\x12\x1d\n" +
 	"\x19LEADERSHIP_SIGNAL_UNKNOWN\x10\x00\x12\x1c\n" +
 	"\x18LEADERSHIP_SIGNAL_ACTIVE\x10\x01\x12)\n" +
-	"%LEADERSHIP_SIGNAL_REQUESTING_DEMOTION\x10\x02*\x92\x01\n" +
+	"%LEADERSHIP_SIGNAL_REQUESTING_DEMOTION\x10\x02*c\n" +
+	"\x14LeadershipPreference\x12%\n" +
+	"!LEADERSHIP_PREFERENCE_UNSPECIFIED\x10\x00\x12$\n" +
+	" LEADERSHIP_PREFERENCE_PREFER_NOT\x10\x01*\x92\x01\n" +
 	"\x17CohortEligibilitySignal\x12%\n" +
 	"!COHORT_ELIGIBILITY_SIGNAL_UNKNOWN\x10\x00\x12&\n" +
 	"\"COHORT_ELIGIBILITY_SIGNAL_ELIGIBLE\x10\x01\x12(\n" +
@@ -391,25 +510,29 @@ func file_pooler_signals_proto_rawDescGZIP() []byte {
 	return file_pooler_signals_proto_rawDescData
 }
 
-var file_pooler_signals_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_pooler_signals_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_pooler_signals_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_pooler_signals_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_pooler_signals_proto_goTypes = []any{
 	(LeadershipSignal)(0),           // 0: clustermetadata.LeadershipSignal
-	(CohortEligibilitySignal)(0),    // 1: clustermetadata.CohortEligibilitySignal
-	(*LeadershipStatus)(nil),        // 2: clustermetadata.LeadershipStatus
-	(*AvailabilityStatus)(nil),      // 3: clustermetadata.AvailabilityStatus
-	(*CohortEligibilityStatus)(nil), // 4: clustermetadata.CohortEligibilityStatus
+	(LeadershipPreference)(0),       // 1: clustermetadata.LeadershipPreference
+	(CohortEligibilitySignal)(0),    // 2: clustermetadata.CohortEligibilitySignal
+	(*LeadershipStatus)(nil),        // 3: clustermetadata.LeadershipStatus
+	(*AvailabilityStatus)(nil),      // 4: clustermetadata.AvailabilityStatus
+	(*AvailabilityIntent)(nil),      // 5: clustermetadata.AvailabilityIntent
+	(*CohortEligibilityStatus)(nil), // 6: clustermetadata.CohortEligibilityStatus
 }
 var file_pooler_signals_proto_depIdxs = []int32{
 	0, // 0: clustermetadata.LeadershipStatus.signal:type_name -> clustermetadata.LeadershipSignal
-	2, // 1: clustermetadata.AvailabilityStatus.leadership_status:type_name -> clustermetadata.LeadershipStatus
-	4, // 2: clustermetadata.AvailabilityStatus.cohort_eligibility_status:type_name -> clustermetadata.CohortEligibilityStatus
-	1, // 3: clustermetadata.CohortEligibilityStatus.signal:type_name -> clustermetadata.CohortEligibilitySignal
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	3, // 1: clustermetadata.AvailabilityStatus.leadership_status:type_name -> clustermetadata.LeadershipStatus
+	6, // 2: clustermetadata.AvailabilityStatus.cohort_eligibility_status:type_name -> clustermetadata.CohortEligibilityStatus
+	5, // 3: clustermetadata.AvailabilityStatus.intent:type_name -> clustermetadata.AvailabilityIntent
+	1, // 4: clustermetadata.AvailabilityIntent.leadership_preference:type_name -> clustermetadata.LeadershipPreference
+	2, // 5: clustermetadata.CohortEligibilityStatus.signal:type_name -> clustermetadata.CohortEligibilitySignal
+	6, // [6:6] is the sub-list for method output_type
+	6, // [6:6] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_pooler_signals_proto_init() }
@@ -422,8 +545,8 @@ func file_pooler_signals_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_pooler_signals_proto_rawDesc), len(file_pooler_signals_proto_rawDesc)),
-			NumEnums:      2,
-			NumMessages:   3,
+			NumEnums:      3,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

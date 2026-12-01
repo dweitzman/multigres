@@ -192,6 +192,7 @@ type leaderCase struct {
 	silentFor       time.Duration // with pgSilent or pgDown: how long since postgres last answered
 	ruleAge         time.Duration // age of the shard's highest rule
 	stepDown        stepDown
+	prefersNot      bool // the leader declares it would rather not lead (a tie-break only)
 	tombstoned      bool // the leader finished a graceful shutdown
 	noLeader        bool // the shard's rule has a cohort but names no leader
 	noRuleYet       bool // no pooler holds a rule: the shard was never bootstrapped
@@ -483,6 +484,7 @@ func buildLeaderCase(c leaderCase) *snapshot.Shard {
 	}
 	setCasePostgres(leader, c.postgres, c.silentFor, now)
 	setCaseStepDown(leader, c.stepDown, wal)
+	setCasePrefersNot(leader, c.prefersNot)
 	setCaseLeaderQuorumCommit(leader, c.quorumCommitAge, now)
 
 	// The shard's rule is the highest any pooler reports; the followers hold it.

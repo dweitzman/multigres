@@ -1484,19 +1484,83 @@ func TestSetResignedLeaderAtTerm_BroadcastsOnChange(t *testing.T) {
 	assert.Equal(t, 1, drain(), "clearing the term is also a change and should broadcast")
 }
 
-// resignRecordingPgctldClient records the REQUESTING_DEMOTION term that was
-// published when pgctld was asked to restart postgres as a standby. With
-// restartHangs set, Restart blocks until the caller's deadline expires, like a
-// pgctld that doesn't answer in time.
+// TestPrefersNotToLead verifies that a switchover's preference not to lead
+// holds while this node is the named leader, including when it is elected
+// again, stops counting once another leader is named or the timeout passes,
+// and is forgotten once the node is told to follow another leader.
+func TestPrefersNotToLead(t *testing.T) {
+	self := newLeaderAddress("test-pooler", "localhost", 5432)
+	other := newLeaderAddress("other-pooler", "other-host", 5432)
+	id := self.GetId()
+	rules := &fakeRuleStore{pos: &clustermetadatapb.PoolerPosition{
+		Position: &clustermetadatapb.RulePosition{Decision: ruleAtTermForLeader(self, 5)},
+		Lsn:      "0/3000000",
+	}}
+	streamer := newHealthStreamer(slog.New(slog.DiscardHandler), id, "tg", "0")
+	cm := consensus.NewManagerForTesting(t, id, consensus.NewConsensusPromises("", id), rules, streamer)
+	_, ch := streamer.subscribe()
+	drain := func() int {
+		n := 0
+		for {
+			select {
+			case <-ch:
+				n++
+			default:
+				return n
+			}
+		}
+	}
+	drain() // discard the initial state delivered by subscribe
+
+	lock := actionlock.NewActionLock()
+	lockCtx, err := lock.Acquire(t.Context(), "test")
+	require.NoError(t, err)
+	defer lock.Release(lockCtx)
+	learnLeader := func(leader *clustermetadatapb.PoolerAddress, term int64) {
+		t.Helper()
+		require.NoError(t, cm.RecordTermPrimary(lockCtx, &clustermetadatapb.ReplicationPrimary{
+			Position: &clustermetadatapb.RulePosition{Decision: ruleAtTermForLeader(leader, term)},
+			Primary:  leader,
+		}))
+	}
+
+	now := time.Now()
+	later := now.Add(24 * time.Hour) // past any resignation timeout
+
+	assert.False(t, cm.PrefersNotToLead(now), "never asked to resign")
+	require.NoError(t, cm.SetResigningLeadership(lockCtx))
+	assert.Equal(t, 1, drain(), "a resignation request broadcasts")
+	assert.True(t, cm.PrefersNotToLead(now))
+	assert.False(t, cm.PrefersNotToLead(later), "too old to count")
+
+	learnLeader(self, 6)
+	assert.True(t, cm.PrefersNotToLead(now), "elected again: the request still counts")
+
+	cm.ForgetResignationIfReplaced()
+	assert.True(t, cm.PrefersNotToLead(now), "still the named leader: nothing to forget")
+
+	learnLeader(other, 7)
+	assert.False(t, cm.PrefersNotToLead(now), "another leader is named")
+	cm.ForgetResignationIfReplaced()
+	learnLeader(self, 8)
+	assert.False(t, cm.PrefersNotToLead(now), "elected again after another leader: the switchover is done")
+}
+
+// resignRecordingPgctldClient records the REQUESTING_DEMOTION term and the
+// leadership preference published when pgctld was asked to restart postgres as
+// a standby. With restartHangs set, Restart blocks until the caller's deadline
+// expires, like a pgctld that doesn't answer in time.
 type resignRecordingPgctldClient struct {
 	mockPgctldClient
 	pm                    *MultipoolerManager
 	restartHangs          bool
 	resignedTermAtRestart int64
+	preferenceAtRestart   clustermetadatapb.LeadershipPreference
 }
 
 func (c *resignRecordingPgctldClient) Restart(ctx context.Context, req *pgctldpb.RestartRequest, opts ...grpc.CallOption) (*pgctldpb.RestartResponse, error) {
 	c.resignedTermAtRestart = c.pm.consensusMgr.ResignedLeaderAtTerm()
+	c.preferenceAtRestart = c.pm.buildAvailabilityStatus().GetIntent().GetLeadershipPreference()
 	if c.restartHangs {
 		c.restartCalled = true
 		<-ctx.Done()
@@ -1505,13 +1569,16 @@ func (c *resignRecordingPgctldClient) Restart(ctx context.Context, req *pgctldpb
 	return c.mockPgctldClient.Restart(ctx, req, opts...)
 }
 
-// TestResignLeadership_PublishesDemotionAfterRestart verifies REQUESTING_DEMOTION
-// is published only once postgres has been restarted as a standby, and still is
-// when clearing restore_command or the restart fails, so multiorch can go ahead
-// with the election. Publishing it before the restart lets the election's
-// Recruit disconnect the standbys before the old leader's shutdown checkpoint WAL
-// reaches them.
-func TestResignLeadership_PublishesDemotionAfterRestart(t *testing.T) {
+// TestResignLeadership_PublishOrder verifies the two signals a resigning leader
+// publishes, relative to restarting postgres as a standby:
+//   - PREFER_NOT before the restart, so the failover multiorch may start once it
+//     sees postgres in recovery already prefers another candidate.
+//   - REQUESTING_DEMOTION only after it, and still when clearing
+//     restore_command or the restart fails, so multiorch can go ahead with the
+//     election. Publishing it before the restart lets the election's Recruit
+//     disconnect the standbys before the old leader's shutdown checkpoint WAL
+//     reaches them.
+func TestResignLeadership_PublishOrder(t *testing.T) {
 	self := newLeaderAddress("test-pooler", "localhost", 5432)
 	tests := []struct {
 		name        string
@@ -1556,7 +1623,7 @@ func TestResignLeadership_PublishesDemotionAfterRestart(t *testing.T) {
 		},
 		{
 			// A primary the rule doesn't name as leader has no leadership to
-			// resign, so nothing is published.
+			// resign, so neither signal is published.
 			name:        "not the rule's leader",
 			leader:      newLeaderAddress("other-pooler", "other-host", 5432),
 			wantRestart: true,
@@ -1617,6 +1684,15 @@ func TestResignLeadership_PublishesDemotionAfterRestart(t *testing.T) {
 			assert.Equal(t, tt.wantRestart, pgctld.restartCalled, "whether postgres was restarted as a standby")
 			assert.Zero(t, pgctld.resignedTermAtRestart, "REQUESTING_DEMOTION must not be published before postgres restarts")
 			assert.Equal(t, tt.wantTerm, pm.consensusMgr.ResignedLeaderAtTerm(), "REQUESTING_DEMOTION term published")
+
+			wantPreference := clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED
+			if tt.leader == self {
+				wantPreference = clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
+			}
+			if tt.wantRestart {
+				assert.Equal(t, wantPreference, pgctld.preferenceAtRestart, "leadership preference when postgres was restarted")
+			}
+			assert.Equal(t, wantPreference, pm.buildAvailabilityStatus().GetIntent().GetLeadershipPreference(), "leadership preference after resigning")
 		})
 	}
 }

@@ -1395,6 +1395,8 @@ func TestTakeRemedialAction_ResignationSignal(t *testing.T) {
 				CohortEligibilityStatus: &clustermetadatapb.CohortEligibilityStatus{
 					Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_ELIGIBLE,
 				},
+				// Only a planned switchover declares a preference.
+				Intent: &clustermetadatapb.AvailabilityIntent{},
 			},
 		},
 		{
@@ -1406,6 +1408,8 @@ func TestTakeRemedialAction_ResignationSignal(t *testing.T) {
 				CohortEligibilityStatus: &clustermetadatapb.CohortEligibilityStatus{
 					Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_ELIGIBLE,
 				},
+				// Only a planned switchover declares a preference.
+				Intent: &clustermetadatapb.AvailabilityIntent{},
 			},
 		},
 		{
@@ -1429,6 +1433,8 @@ func TestTakeRemedialAction_ResignationSignal(t *testing.T) {
 				CohortEligibilityStatus: &clustermetadatapb.CohortEligibilityStatus{
 					Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_ELIGIBLE,
 				},
+				// Only a planned switchover declares a preference.
+				Intent: &clustermetadatapb.AvailabilityIntent{},
 			},
 		},
 	}

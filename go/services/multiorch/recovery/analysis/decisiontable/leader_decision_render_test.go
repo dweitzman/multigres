@@ -145,6 +145,9 @@ func describePooler(sa *snapshot.Shard, p *multiorchdatapb.PoolerHealthState) st
 	if ls := av.GetLeadershipStatus(); ls.GetSignal() == clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION {
 		parts = append(parts, fmt.Sprintf("asks to step down as leader of term %d", ls.GetLeaderTerm()))
 	}
+	if av.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT {
+		parts = append(parts, "would rather not lead")
+	}
 	return strings.Join(parts, "; ")
 }
 

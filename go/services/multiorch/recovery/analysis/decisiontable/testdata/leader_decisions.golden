@@ -342,6 +342,13 @@ follower-1  reported 0s ago; postgres is a standby; streaming from the leader, l
 follower-2  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago, last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided)
 -> keep
 
+### would rather not lead, as a primary
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres is a primary; last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided); would rather not lead
+follower-1  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago, last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-2  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago, last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided)
+-> keep
+
 ### shut down cleanly
 shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
 leader-1    never reported

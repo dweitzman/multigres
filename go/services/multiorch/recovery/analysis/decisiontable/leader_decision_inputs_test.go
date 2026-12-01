@@ -83,6 +83,19 @@ func setCaseStepDown(h *multiorchdatapb.PoolerHealthState, s stepDown, wal *clus
 	}
 }
 
+// setCasePrefersNot reports the leader's leadership preference.
+func setCasePrefersNot(h *multiorchdatapb.PoolerHealthState, prefersNot bool) {
+	if !prefersNot {
+		return
+	}
+	if h.AvailabilityStatus == nil {
+		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
+	}
+	h.AvailabilityStatus.Intent = &clustermetadatapb.AvailabilityIntent{
+		LeadershipPreference: clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT,
+	}
+}
+
 // quorumCommitTime is when the last quorum commit happened, age ago, or nil
 // for an age of 0 (none reported).
 func quorumCommitTime(age time.Duration, now time.Time) *timestamppb.Timestamp {
