@@ -306,18 +306,31 @@ func (pm *MultipoolerManager) StandbyReplicationStatus(ctx context.Context) (*mu
 	return status, nil
 }
 
+// haReport reads what multiorch's HA decisions use, in this order: the rule
+// recorded by RPC together with whether Promote is running, then the rule in
+// the WAL (see StatusForReport for why), then postgres's recovery mode.
+func (pm *MultipoolerManager) haReport(ctx context.Context) (*clustermetadatapb.ConsensusStatus, *clustermetadatapb.AvailabilityStatus) {
+	consensusStatus, promoteRunning := pm.consensusMgr.StatusForReport(ctx)
+	recoveryMode := pm.observedRecoveryMode(ctx)
+	return consensusStatus, pm.buildAvailabilityStatus(&clustermetadatapb.AvailabilityFacts{
+		RecoveryMode:   recoveryMode,
+		PromoteRunning: &promoteRunning,
+	})
+}
+
 // Status gets unified status that works for both PRIMARY and REPLICA poolers.
 // This RPC works even when the database connection is unavailable - fields that require
 // database access will be nil/empty in that case. This allows callers to always get
 // initialization status without needing a separate RPC.
 func (pm *MultipoolerManager) Status(ctx context.Context) (*multipoolermanagerdatapb.StatusResponse, error) {
+	consensusStatus, availabilityStatus := pm.haReport(ctx)
 	poolerStatus := &multipoolermanagerdatapb.Status{
 		PoolerType:       poolerTypeFromRoutingRole(pm.stateManager.RoutingRole()),
 		IsInitialized:    pm.isInitialized(ctx),
 		HasDataDirectory: pm.hasDataDirectory(),
 		PostgresReady:    pm.isPostgresReady(ctx),
 		PostgresRunning:  pm.isPostgresRunning(ctx),
-		PostgresStatus:   pm.getServerStatus(ctx),
+		PostgresStatus:   pm.legacyPostgresStatus(availabilityStatus.GetFacts().GetRecoveryMode()),
 		ShardId:          pm.getShardID(),
 	}
 
@@ -344,17 +357,10 @@ func (pm *MultipoolerManager) Status(ctx context.Context) (*multipoolermanagerda
 	}
 
 	resp := &multipoolermanagerdatapb.StatusResponse{
-		Status: poolerStatus,
+		Status:             poolerStatus,
+		ConsensusStatus:    consensusStatus,
+		AvailabilityStatus: availabilityStatus,
 	}
-
-	// Best-effort status report: prefer a fresh read, fall back to the cached
-	// position if postgres is unreachable.
-	if cs, err := pm.consensusMgr.InconsistentConsensusStatus(ctx); err == nil {
-		resp.ConsensusStatus = cs
-	} else {
-		resp.ConsensusStatus = pm.consensusMgr.CachedConsensusStatus()
-	}
-	resp.AvailabilityStatus = pm.buildAvailabilityStatus()
 
 	// Try to get detailed status based on PostgreSQL role
 	pgMode, err := pm.postgresMode(ctx)

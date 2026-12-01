@@ -1080,6 +1080,10 @@ export class PrimaryStatus extends Message<PrimaryStatus> {
  * This RPC works even when the database connection is unavailable - fields that require
  * database access will be nil/empty in that case.
  *
+ * Status serves many readers (multigateway, observability, debugging) and may
+ * grow freely. Signals that HA decisions depend on belong in
+ * clustermetadata.AvailabilityStatus instead; see docs/ha/pooler-signals.md.
+ *
  * @generated from message multipoolermanagerdata.Status
  */
 export class Status extends Message<Status> {

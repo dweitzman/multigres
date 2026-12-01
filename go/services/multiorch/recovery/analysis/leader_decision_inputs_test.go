@@ -28,8 +28,22 @@ import (
 // How a pooler reports each state of the decision table. When a report's
 // format changes, only this file should.
 
-// setCasePostgres reports postgres in state p as a pooler does at now.
+// availability returns h's availability status, creating it if absent.
+func availability(h *multiorchdatapb.PoolerHealthState) *clustermetadatapb.AvailabilityStatus {
+	if h.AvailabilityStatus == nil {
+		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
+	}
+	return h.AvailabilityStatus
+}
+
+// setCasePostgres reports postgres in state p as a pooler does at now: in
+// Status for older readers, and as facts.
 func setCasePostgres(h *multiorchdatapb.PoolerHealthState, p postgresState, now time.Time) {
+	facts := &clustermetadatapb.AvailabilityFacts{
+		RecoveryMode:   clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_UNKNOWN,
+		PromoteRunning: new(p == pgPromoting),
+	}
+	availability(h).Facts = facts
 	s := h.Status
 	switch p {
 	case pgPrimary, pgStandby:
@@ -39,7 +53,13 @@ func setCasePostgres(h *multiorchdatapb.PoolerHealthState, p postgresState, now 
 		}
 		s.PostgresRunning, s.PostgresReady = true, true
 		h.LastPostgresReadyTime = timestamppb.New(now)
+		facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY
+		if p == pgStandby {
+			facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
+		}
 	case pgPromoting:
+		// Still in recovery until pg_promote completes.
+		facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
 		s.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
 		s.PostgresRunning = true
 		h.LastPostgresReadyTime = timestamppb.New(now.Add(-time.Second))
@@ -61,21 +81,17 @@ func setCaseStepDown(h *multiorchdatapb.PoolerHealthState, s stepDown) {
 	switch s {
 	case stepDownNone:
 	case stepDownIneligible:
-		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{
-			CohortEligibilityStatus: &clustermetadatapb.CohortEligibilityStatus{
-				Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
-			},
+		availability(h).CohortEligibilityStatus = &clustermetadatapb.CohortEligibilityStatus{
+			Signal: clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE,
 		}
 	case stepDownRequested, stepDownRequestedEarlierTerm:
 		term := h.GetConsensusStatus().GetCurrentPosition().GetPosition().GetDecision().GetRuleNumber().GetCoordinatorTerm()
 		if s == stepDownRequestedEarlierTerm {
 			term--
 		}
-		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{
-			LeadershipStatus: &clustermetadatapb.LeadershipStatus{
-				LeaderTerm: term,
-				Signal:     clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION,
-			},
+		availability(h).LeadershipStatus = &clustermetadatapb.LeadershipStatus{
+			LeaderTerm: term,
+			Signal:     clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION,
 		}
 	default:
 		panic(fmt.Sprintf("unknown step-down %d", int(s)))
@@ -87,10 +103,7 @@ func setCasePrefersNot(h *multiorchdatapb.PoolerHealthState, prefersNot bool) {
 	if !prefersNot {
 		return
 	}
-	if h.AvailabilityStatus == nil {
-		h.AvailabilityStatus = &clustermetadatapb.AvailabilityStatus{}
-	}
-	h.AvailabilityStatus.Intent = &clustermetadatapb.AvailabilityIntent{
+	availability(h).Intent = &clustermetadatapb.AvailabilityIntent{
 		LeadershipPreference: clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT,
 	}
 }
