@@ -134,6 +134,11 @@ type ConsensusManager struct {
 	// has not resigned. A non-zero value tells the coordinator to trigger an
 	// immediate election. Cleared when this node is elected primary again. Atomic;
 	// production writes are serialized by the action lock (see Concurrency above).
+	//
+	// TODO: delete, with LeadershipStatus, its setters and every caller that
+	// publishes REQUESTING_DEMOTION, once no supported multiorch or
+	// multigres-operator reads it: multiorch reads the leadership preference and
+	// pooler facts instead.
 	resignedLeaderAtTerm atomic.Int64
 	// cohortEligibility is this node's self-reported willingness to be a member of
 	// the consensus cohort, holding a clustermetadatapb.CohortEligibilitySignal.
@@ -470,6 +475,8 @@ func statusReplicationPrimary(pos *clustermetadatapb.PoolerPosition, replication
 // the node has resigned leadership (after a Recruit-driven emergency demotion or
 // graceful shutdown of a leader). Nil means it has not recently held or resigned
 // from primary leadership.
+//
+// TODO: delete with resignedLeaderAtTerm (see its TODO).
 func (cm *ConsensusManager) LeadershipStatus() *clustermetadatapb.LeadershipStatus {
 	resignedTerm := cm.ResignedLeaderAtTerm()
 	if resignedTerm == 0 {
