@@ -130,6 +130,7 @@ func specialRows() []decisionRow {
 		{"leaving (cohort-ineligible), not observed", with(func(c *leaderCase) { c.stepDown, c.observed = stepDownIneligible, false })},
 		{"requests demotion for its current term", with(func(c *leaderCase) { c.stepDown = stepDownRequested })},
 		{"requests demotion for an earlier term", with(func(c *leaderCase) { c.stepDown = stepDownRequestedEarlierTerm })},
+		{"prefers not to lead, leading a primary", with(func(c *leaderCase) { c.prefersNot = true })},
 		{"shut down (tombstoned), not observed", with(func(c *leaderCase) { c.tombstoned, c.observed = true, false })},
 		{"the shard's rule names no leader", with(func(c *leaderCase) { c.noLeader = true })},
 		{"postgres down, no follower recruitable", with(func(c *leaderCase) {

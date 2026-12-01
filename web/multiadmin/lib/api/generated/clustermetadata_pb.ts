@@ -373,6 +373,36 @@ proto3.util.setEnumType(LeadershipSignal, "clustermetadata.LeadershipSignal", [
 ]);
 
 /**
+ * LeadershipPreference is a pooler's declared preference about being chosen as
+ * leader of a future term. Unlike LeadershipSignal it is not a request to act:
+ * a coordinator uses it only to break ties between equally caught-up candidates.
+ *
+ * @generated from enum clustermetadata.LeadershipPreference
+ */
+export enum LeadershipPreference {
+  /**
+   * No preference.
+   *
+   * @generated from enum value: LEADERSHIP_PREFERENCE_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The pooler currently would rather another candidate lead. The pooler decides
+   * how long that lasts: a planned switchover, for example, prefers not to lead
+   * until a rule names another leader.
+   *
+   * @generated from enum value: LEADERSHIP_PREFERENCE_PREFER_NOT = 1;
+   */
+  PREFER_NOT = 1,
+}
+// Retrieve enum metadata with: proto3.getEnumType(LeadershipPreference)
+proto3.util.setEnumType(LeadershipPreference, "clustermetadata.LeadershipPreference", [
+  { no: 0, name: "LEADERSHIP_PREFERENCE_UNSPECIFIED" },
+  { no: 1, name: "LEADERSHIP_PREFERENCE_PREFER_NOT" },
+]);
+
+/**
  * CohortEligibilitySignal describes a pooler's self-reported willingness to
  * be a member of the consensus cohort. 0 (UNKNOWN) means the field was not
  * intentionally set; coordinators should treat that the same as ELIGIBLE for
@@ -2660,6 +2690,13 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
    */
   suspectedDivergence = false;
 
+  /**
+   * What the pooler wants.
+   *
+   * @generated from field: clustermetadata.AvailabilityIntent intent = 4;
+   */
+  intent?: AvailabilityIntent;
+
   constructor(data?: PartialMessage<AvailabilityStatus>) {
     super();
     proto3.util.initPartial(data, this);
@@ -2671,6 +2708,7 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
     { no: 1, name: "leadership_status", kind: "message", T: LeadershipStatus },
     { no: 2, name: "cohort_eligibility_status", kind: "message", T: CohortEligibilityStatus },
     { no: 3, name: "suspected_divergence", kind: "scalar", T: 8 /* ScalarType.BOOL */ },
+    { no: 4, name: "intent", kind: "message", T: AvailabilityIntent },
   ]);
 
   static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AvailabilityStatus {
@@ -2687,6 +2725,52 @@ export class AvailabilityStatus extends Message<AvailabilityStatus> {
 
   static equals(a: AvailabilityStatus | PlainMessage<AvailabilityStatus> | undefined, b: AvailabilityStatus | PlainMessage<AvailabilityStatus> | undefined): boolean {
     return proto3.util.equals(AvailabilityStatus, a, b);
+  }
+}
+
+/**
+ * AvailabilityIntent is what a pooler wants. Each field documents its strength:
+ * whether it only orders candidates, excludes the pooler, or asks the
+ * coordinator to act.
+ *
+ * @generated from message clustermetadata.AvailabilityIntent
+ */
+export class AvailabilityIntent extends Message<AvailabilityIntent> {
+  /**
+   * Whether this pooler wants to lead a future term. Strength: orders
+   * candidates that tie on WAL position; it never starts a failover and never
+   * excludes a candidate that is the only viable one. UNSPECIFIED (no
+   * preference) when absent, including from older poolers.
+   *
+   * @generated from field: clustermetadata.LeadershipPreference leadership_preference = 1;
+   */
+  leadershipPreference = LeadershipPreference.UNSPECIFIED;
+
+  constructor(data?: PartialMessage<AvailabilityIntent>) {
+    super();
+    proto3.util.initPartial(data, this);
+  }
+
+  static readonly runtime: typeof proto3 = proto3;
+  static readonly typeName = "clustermetadata.AvailabilityIntent";
+  static readonly fields: FieldList = proto3.util.newFieldList(() => [
+    { no: 1, name: "leadership_preference", kind: "enum", T: proto3.getEnumType(LeadershipPreference) },
+  ]);
+
+  static fromBinary(bytes: Uint8Array, options?: Partial<BinaryReadOptions>): AvailabilityIntent {
+    return new AvailabilityIntent().fromBinary(bytes, options);
+  }
+
+  static fromJson(jsonValue: JsonValue, options?: Partial<JsonReadOptions>): AvailabilityIntent {
+    return new AvailabilityIntent().fromJson(jsonValue, options);
+  }
+
+  static fromJsonString(jsonString: string, options?: Partial<JsonReadOptions>): AvailabilityIntent {
+    return new AvailabilityIntent().fromJsonString(jsonString, options);
+  }
+
+  static equals(a: AvailabilityIntent | PlainMessage<AvailabilityIntent> | undefined, b: AvailabilityIntent | PlainMessage<AvailabilityIntent> | undefined): boolean {
+    return proto3.util.equals(AvailabilityIntent, a, b);
   }
 }
 

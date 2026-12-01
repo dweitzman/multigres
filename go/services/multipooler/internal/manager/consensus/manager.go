@@ -66,7 +66,7 @@ type Broadcaster interface {
 //   - promises, rules: set once at construction, immutable thereafter. Each has
 //     its own internal synchronization (ConsensusPromises wraps a disk lock;
 //     RuleStorer guards its cache), so callers just use the returned value.
-//   - replicationPrimary, leaderObservedAt: guarded by mu. mu is deliberately
+//   - replicationPrimary, leaderObservedAt, resignationRequestedAt: guarded by mu. mu is deliberately
 //     NOT shared with ConsensusPromises's lock: that lock wraps disk writes, and
 //     GetReplicationPrimary is read on nearly every monitor tick — sharing would
 //     serialize the latency-sensitive monitor loop behind term persistence.
@@ -79,7 +79,7 @@ type Broadcaster interface {
 //
 // The mutating methods assert the action lock is held (writes are serialized by
 // it), with one exception documented on MarkSelfRewindReady.
-// SetResignedLeaderAtTerm and SetCohortEligibility push an immediate health
+// SetResignedLeaderAtTerm, SetResigningLeadership and SetCohortEligibility push an immediate health
 // broadcast through the injected Broadcaster on a real change (the coordinator
 // must see those promptly); nothing holds mu or any lock across that broadcast.
 type ConsensusManager struct {
@@ -99,8 +99,11 @@ type ConsensusManager struct {
 	// (then broadcasts are skipped — used by unit tests with no health stream).
 	broadcaster Broadcaster
 
-	// mu guards replicationPrimary and leaderObservedAt only.
+	// mu guards replicationPrimary, leaderObservedAt and resignationRequestedAt only.
 	mu sync.Mutex
+	// resignationRequestedAt is when a planned switchover (ResignLeadership)
+	// last asked this node to resign, or zero. See PrefersNotToLead.
+	resignationRequestedAt time.Time
 	// replicationPrimary is held in memory only (see the ReplicationPrimary proto
 	// comment). Populated by RPCs that inform this pooler about the cluster state
 	// (SetPrimary today; Promote via the same RecordTermPrimary entry point).
@@ -573,6 +576,57 @@ func (cm *ConsensusManager) ClearResignedLeaderAtTerm(ctx context.Context) error
 	}
 	cm.resignedLeaderAtTerm.Store(0)
 	return nil
+}
+
+// resignationTimeout bounds how long a planned switchover's request to resign
+// counts if leadership never moves, e.g. because this node was elected again
+// for having the most advanced WAL. It is only a tie-break, so a long bound is
+// harmless; an unbounded one would penalize the node at unrelated elections.
+const resignationTimeout = 5 * time.Minute
+
+// SetResigningLeadership records that a planned switchover asked this node to
+// resign, and broadcasts. Requires the action lock.
+func (cm *ConsensusManager) SetResigningLeadership(ctx context.Context) error {
+	if err := actionlock.AssertActionLockHeld(ctx); err != nil {
+		return err
+	}
+	cm.mu.Lock()
+	cm.resignationRequestedAt = time.Now()
+	cm.mu.Unlock()
+	cm.broadcast()
+	return nil
+}
+
+// ForgetResignationIfReplaced drops a planned switchover's request to resign
+// once the highest rule this node knows names another leader: the switchover
+// is done, so being elected again later starts with no preference.
+func (cm *ConsensusManager) ForgetResignationIfReplaced() {
+	rule := cm.highestIntendedRule()
+	if rule.GetLeaderId() == nil || consensus.RuleNamesLeader(rule, cm.id) {
+		return
+	}
+	cm.mu.Lock()
+	cm.resignationRequestedAt = time.Time{}
+	cm.mu.Unlock()
+}
+
+// PrefersNotToLead reports whether a planned switchover is moving leadership
+// off this node: it was asked to resign within resignationTimeout and is the
+// named leader. It stops counting while another leader is named, and
+// ForgetResignationIfReplaced drops it then.
+func (cm *ConsensusManager) PrefersNotToLead(now time.Time) bool {
+	cm.mu.Lock()
+	requestedAt := cm.resignationRequestedAt
+	cm.mu.Unlock()
+	return !requestedAt.IsZero() && now.Sub(requestedAt) < resignationTimeout &&
+		consensus.RuleNamesLeader(cm.highestIntendedRule(), cm.id)
+}
+
+// highestIntendedRule is the highest rule this node knows of, from its own position
+// or its replication primary. Nil if it knows none.
+func (cm *ConsensusManager) highestIntendedRule() *clustermetadatapb.ShardRule {
+	return consensus.PossiblyUndecidedRule(consensus.HighestIntendedRule(
+		[]*clustermetadatapb.ConsensusStatus{cm.CachedConsensusStatus()}))
 }
 
 // CohortEligibility returns this node's self-reported cohort eligibility.

@@ -320,6 +320,7 @@ leaving (cohort-ineligible), while promoting -> keep, alert LeaderPromotionInPro
 leaving (cohort-ineligible), not observed -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
 requests demotion for its current term -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
 requests demotion for an earlier term -> keep
+prefers not to lead, leading a primary -> keep
 shut down (tombstoned), not observed -> replace LeaderResigned (refresh=false): Leader for shard <shard> is stepping down
 the shard's rule names no leader -> replace LeaderUnspecified (refresh=false): Shard <shard> has cohort members but no designated leader
 postgres down, no follower recruitable -> keep, alert ShardStuck (refresh=true): Shard <shard> needs a new leader (LeaderUnhealthy) but cannot reach a sufficient recruitment quorum

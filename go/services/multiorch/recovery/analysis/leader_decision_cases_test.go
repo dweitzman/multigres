@@ -202,6 +202,7 @@ type leaderCase struct {
 	quorumCommit quorumCommit
 	walArriving  bool // streaming followers report WAL arriving from the leader just now
 	stepDown     stepDown
+	prefersNot   bool // the leader declares it would rather not lead (a tie-break only)
 	tombstoned   bool // the leader finished a graceful shutdown
 	noLeader     bool // the shard's rule has a cohort but names no leader
 	requireAll   bool // the policy needs all three members, not any two
@@ -319,6 +320,7 @@ func buildLeaderCase(c leaderCase) *snapshot.Shard {
 	}
 	setCasePostgres(leader, c.postgres, now)
 	setCaseStepDown(leader, c.stepDown)
+	setCasePrefersNot(leader, c.prefersNot)
 	setCaseLeaderQuorumCommit(leader, c.quorumCommit, now)
 
 	sa := newTestShard(&snapshot.Shard{

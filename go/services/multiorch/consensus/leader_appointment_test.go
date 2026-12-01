@@ -661,6 +661,28 @@ func TestPoolerHealthStateLess(t *testing.T) {
 		assert.False(t, less(a, b))
 		assert.False(t, less(b, a))
 	})
+
+	t.Run("a declared PREFER_NOT ranks like REQUESTING_DEMOTION", func(t *testing.T) {
+		preferNot := &clustermetadatapb.AvailabilityIntent{LeadershipPreference: clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT}
+		willing, willingH := node("willing_empty", active, 0)
+		declared, declaredH := node("prefers_not_ready", active, 5)
+		declaredH.AvailabilityStatus.Intent = preferNot
+		legacy, legacyH := node("resigned_older_pooler", resign, 5)
+		both, bothH := node("resigned_and_prefers_not", resign, 5)
+		bothH.AvailabilityStatus.Intent = preferNot
+
+		less := lessFor(willing, declared, willingH, declaredH)
+		assert.True(t, less(willing, declared), "no preference (slot-empty) must sort before PREFER_NOT (slot-ready)")
+		assert.False(t, less(declared, willing))
+
+		less = lessFor(declared, legacy, declaredH, legacyH)
+		assert.False(t, less(declared, legacy), "either signal alone ranks the same")
+		assert.False(t, less(legacy, declared))
+
+		less = lessFor(both, legacy, bothH, legacyH)
+		assert.False(t, less(both, legacy), "both signals rank no lower than one")
+		assert.False(t, less(legacy, both))
+	})
 }
 
 // TestAppointLeader_TiebreaksByPostgresReadiness verifies that postgresReadyLess

@@ -41,7 +41,21 @@ func (pm *MultipoolerManager) buildAvailabilityStatus() *clustermetadatapb.Avail
 		LeadershipStatus:        pm.consensusMgr.LeadershipStatus(),
 		CohortEligibilityStatus: pm.buildCohortEligibilityStatus(),
 		SuspectedDivergence:     pm.consensusMgr.SuspectedDivergence(),
+		Intent: &clustermetadatapb.AvailabilityIntent{
+			LeadershipPreference: pm.leadershipPreference(),
+		},
 	}
+}
+
+// leadershipPreference is PREFER_NOT while a planned switchover is moving
+// leadership off this node. It is computed from current state each time, so
+// nothing needs clearing. (A node leaving the cohort reports that separately,
+// as INELIGIBLE, which keeps it out of candidacy altogether.)
+func (pm *MultipoolerManager) leadershipPreference() clustermetadatapb.LeadershipPreference {
+	if pm.consensusMgr.PrefersNotToLead(time.Now()) {
+		return clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
+	}
+	return clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED
 }
 
 // buildCohortEligibilityStatus returns the pooler's self-reported willingness
@@ -160,6 +174,15 @@ func (pm *MultipoolerManager) ResignLeadership(ctx context.Context, req *multipo
 	// Step 3: terminate any remaining write connections.
 	if _, err := pm.terminateWriteConnections(ctx); err != nil {
 		pm.logger.WarnContext(ctx, "resign_leadership: failed to terminate write connections (non-fatal)", "error", err)
+	}
+
+	// Declare that this node would rather not lead the next term, before postgres
+	// leaves primary mode: multiorch may start a failover as soon as it sees
+	// postgres in recovery, and must already know to prefer another candidate.
+	// This is a preference, not a trigger, so publishing it early cannot start a
+	// recruit while this node is still primary (unlike REQUESTING_DEMOTION below).
+	if err := pm.consensusMgr.SetResigningLeadership(ctx); err != nil {
+		pm.logger.WarnContext(ctx, "resign_leadership: failed to publish leadership preference (non-fatal)", "error", err)
 	}
 
 	// Step 4: restart PostgreSQL as standby. This triggers a fast shutdown, which
@@ -796,6 +819,8 @@ func (pm *MultipoolerManager) SetPrimary(ctx context.Context, req *consensusdata
 	if err := pm.consensusMgr.RecordTermPrimary(ctx, rp); err != nil {
 		pm.logger.ErrorContext(ctx, "failed to record replication primary in SetPrimary", "error", err)
 	}
+	// Told to follow another leader: any planned switchover off this node is done.
+	pm.consensusMgr.ForgetResignationIfReplaced()
 
 	// If this pooler is (or is now being told it is) a cohort member, it must
 	// never resume WAL playback from the archive — only stream from the leader.

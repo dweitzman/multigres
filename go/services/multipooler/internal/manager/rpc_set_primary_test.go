@@ -15,8 +15,10 @@
 package manager
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -371,6 +373,57 @@ func TestSetPrimary_StandbyAppliesNewPrimary(t *testing.T) {
 	require.NotNil(t, recorded, "primary should be recorded after standby update")
 	assert.Equal(t, "new-primary", recorded.GetId().GetName())
 	assert.Equal(t, "primary-host", recorded.GetHost())
+}
+
+// TestSetPrimary_ForgetsResignation verifies that being told to follow another
+// leader ends a planned switchover's request to resign, so this node starts
+// with no preference if it is elected again later.
+func TestSetPrimary_ForgetsResignation(t *testing.T) {
+	m := mock.NewQueryService()
+	for range 2 {
+		m.AddQueryPatternOnce("SELECT pg_is_in_recovery",
+			mock.MakeQueryResult([]string{"pg_is_in_recovery"}, [][]any{{"t"}}))
+	}
+	m.AddQueryPatternOnce("SELECT pg_wal_replay_pause", mock.MakeQueryResult(nil, nil))
+	m.AddQueryPattern("^SELECT pg_last_wal_replay_lsn",
+		mock.MakeQueryResult([]string{"replay_lsn", "is_paused"}, [][]any{{"0/100", true}}))
+	m.AddQueryPattern("ALTER SYSTEM SET primary_conninfo", mock.MakeQueryResult(nil, nil))
+	expectReloadConfig(m)
+	m.AddQueryPattern("^SELECT 1$", mock.MakeQueryResult(nil, nil))
+	m.AddQueryPatternOnce("SELECT pg_wal_replay_resume", mock.MakeQueryResult(nil, nil))
+
+	self := newLeaderAddress("test-pooler", "localhost", 5432)
+	pm, _ := setupManagerWithMockDB(t, m, &fakeRuleStore{pos: makeRulePosition(3)})
+	withLock := func(f func(ctx context.Context)) {
+		lockCtx, err := pm.actionLock.Acquire(t.Context(), "test")
+		require.NoError(t, err)
+		defer pm.actionLock.Release(lockCtx)
+		f(lockCtx)
+	}
+	learnLeader := func(ctx context.Context, leader *clustermetadatapb.PoolerAddress, term int64) {
+		require.NoError(t, pm.consensusMgr.RecordTermPrimary(ctx, &clustermetadatapb.ReplicationPrimary{
+			Position: &clustermetadatapb.RulePosition{Decision: ruleAtTermForLeader(leader, term)},
+			Primary:  leader,
+		}))
+	}
+	withLock(func(ctx context.Context) {
+		learnLeader(ctx, self, 4)
+		require.NoError(t, pm.consensusMgr.SetResigningLeadership(ctx))
+	})
+	require.True(t, pm.consensusMgr.PrefersNotToLead(time.Now()), "precondition: resigning")
+
+	other := newLeaderAddress("new-primary", "primary-host", 5432)
+	_, err := pm.SetPrimary(t.Context(), &consensusdatapb.SetPrimaryRequest{
+		ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{
+			Position:    &clustermetadatapb.RulePosition{Decision: ruleAtTermForLeader(other, 10)},
+			Primary:     other,
+			RewindReady: true,
+		},
+	})
+	require.NoError(t, err)
+
+	withLock(func(ctx context.Context) { learnLeader(ctx, self, 11) })
+	assert.False(t, pm.consensusMgr.PrefersNotToLead(time.Now()), "elected again after following another leader")
 }
 
 // TestSetPrimary_StandbyAppliesNewPrimary_SlotCleanupNonFatal verifies that, with
