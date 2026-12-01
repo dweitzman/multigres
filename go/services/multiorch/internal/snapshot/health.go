@@ -18,6 +18,7 @@ import (
 	"time"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/ha"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 )
@@ -36,6 +37,12 @@ func observationAge(h *multiorchdatapb.PoolerHealthState, now time.Time) (time.D
 		return 0, false
 	}
 	return now.Sub(ls.AsTime()), true
+}
+
+// Report is the pooler's own report in h, for the interpretation functions in
+// go/common/ha. Nil-safe: a nil h gives an empty report.
+func Report(h *multiorchdatapb.PoolerHealthState) ha.PoolerReport {
+	return ha.PoolerReport{Consensus: h.GetConsensusStatus(), Availability: h.GetAvailabilityStatus()}
 }
 
 // DefaultObservationFreshness is the staleness tolerance for callers that need a

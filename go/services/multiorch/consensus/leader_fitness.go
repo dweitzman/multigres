@@ -20,9 +20,11 @@ import (
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/multigres/multigres/go/common/ha"
 	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 )
 
 // selectFittestLeader returns whichever candidate (already tied on WAL
@@ -95,18 +97,6 @@ func postgresReadyLess(healthByID map[string]*multiorchdatapb.PoolerHealthState)
 	}
 }
 
-// prefersNotToLead reports whether a candidate would rather another lead: it
-// declares PREFER_NOT, or (older poolers, which declare nothing) it published
-// REQUESTING_DEMOTION when it resigned.
-//
-// TODO: read only the preference once no supported pooler resigns without
-// declaring it.
-func prefersNotToLead(h *multiorchdatapb.PoolerHealthState) bool {
-	av := h.GetAvailabilityStatus()
-	return av.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT ||
-		av.GetLeadershipStatus().GetSignal() == clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION
-}
-
 // poolerHealthStateLess returns a less function for sort.SliceStable that
 // orders ConsensusStatus entries by leadership preference, then failover-slot
 // readiness. It is used in Coordinator.runFailover among candidates that share
@@ -121,7 +111,7 @@ func prefersNotToLead(h *multiorchdatapb.PoolerHealthState) bool {
 // as leader, not the quorum denominator.
 func poolerHealthStateLess(healthByID map[string]*multiorchdatapb.PoolerHealthState) func(a, b *clustermetadatapb.ConsensusStatus) bool {
 	prefersNot := func(cs *clustermetadatapb.ConsensusStatus) bool {
-		return prefersNotToLead(healthByID[topoclient.ClusterIDString(cs.GetId())])
+		return ha.PrefersNotToLead(snapshot.Report(healthByID[topoclient.ClusterIDString(cs.GetId())]))
 	}
 	failoverSlotsReady := func(cs *clustermetadatapb.ConsensusStatus) int32 {
 		h := healthByID[topoclient.ClusterIDString(cs.GetId())]

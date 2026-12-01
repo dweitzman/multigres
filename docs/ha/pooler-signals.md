@@ -18,6 +18,14 @@ Poolers report facts and intent. They never report verdicts like "replace me":
 multiorch decides what the signals imply. That keeps the policy in one place,
 so improving it takes a multiorch upgrade, not a pooler rollout.
 
+The interpretation lives in `go/common/ha` (`pooler_signals.go`): pure
+functions that take an `ha.PoolerReport` (a pooler's `ConsensusStatus` and
+`AvailabilityStatus`) and answer questions like `LeaderLeaving` or
+`PrefersNotToLead`. Decision code asks these questions instead of reading raw
+signals, and since they take only the report, they can't depend on `Status`.
+Like the rest of `go/common/ha`, they must be deterministic: no clock reads,
+goroutines or map-order dependence.
+
 ## AvailabilityStatus vs Status
 
 `multipoolermanagerdata.Status` serves many readers (multigateway,
@@ -60,7 +68,8 @@ that depends on it, needs the same kind of argument and a test like
    mean "unknown" or "no preference", never something that triggers action. If
    the zero value would mean something, make the field `optional`, as
    `promote_running` is, so a reader can tell "false" from "not reported".
-5. **Interpret it in one place** in multiorch, and call that from the analyzer.
+5. **Interpret it in one place:** add or update a function in `go/common/ha`
+   and call it from decision code.
 
 ## Rolling out a change
 
