@@ -784,12 +784,36 @@ func TestAppointLeader_TiebreaksByPostgresReadiness(t *testing.T) {
 }
 
 // TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse covers a planned
-// failover that starts before the resigning leader publishes REQUESTING_DEMOTION:
+// failover that starts before the resigning leader's signal reaches multiorch:
 // the cohort snapshot the failover starts from has no signal for either pooler,
 // and both recruit at the same WAL position. The leader's Recruit response
 // carries the signal, so the standby is appointed every time rather than the
-// choice being a coin flip.
+// choice being a coin flip. An older pooler signals REQUESTING_DEMOTION; a
+// current one is judged by its leadership preference alone.
 func TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse(t *testing.T) {
+	declaresIntent := func(p clustermetadatapb.LeadershipPreference) *clustermetadatapb.AvailabilityStatus {
+		return &clustermetadatapb.AvailabilityStatus{
+			Intent: &clustermetadatapb.AvailabilityIntent{LeadershipPreference: p},
+		}
+	}
+	for _, tc := range []struct {
+		name                string
+		oldStatus, stStatus *clustermetadatapb.AvailabilityStatus
+	}{
+		{"an older pooler requests demotion", resigningStatus, nil},
+		{
+			"a current pooler would rather not lead",
+			declaresIntent(clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT),
+			declaresIntent(clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_UNSPECIFIED),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testResigningLeaderLosesTieFromRecruitResponse(t, tc.oldStatus, tc.stStatus)
+		})
+	}
+}
+
+func testResigningLeaderLosesTieFromRecruitResponse(t *testing.T, oldStatus, standbyStatus *clustermetadatapb.AvailabilityStatus) {
 	old := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "old"}
 	standby := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "standby"}
 	rule := &clustermetadatapb.ShardRule{
@@ -822,8 +846,9 @@ func TestAppointLeader_ResigningLeaderLosesTieFromRecruitResponse(t *testing.T) 
 			resp := &consensusdatapb.RecruitResponse{
 				ConsensusStatus: &clustermetadatapb.ConsensusStatus{Id: id, CurrentPosition: position},
 			}
+			resp.AvailabilityStatus = standbyStatus
 			if id == old {
-				resp.AvailabilityStatus = resigningStatus
+				resp.AvailabilityStatus = oldStatus
 			}
 			fakeClient.RecruitResponses[topoclient.ComponentIDString(id)] = resp
 			require.NoError(t, ts.CreateMultipooler(ctx, mp.Multipooler))

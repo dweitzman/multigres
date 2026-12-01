@@ -226,7 +226,12 @@ func TestPrefersNotToLead(t *testing.T) {
 		Intent: &clustermetadatapb.AvailabilityIntent{LeadershipPreference: clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT},
 	}}))
 	assert.True(t, PrefersNotToLead(poolerWithAvailability(poolerWithLeaderTerm(t, 5), requesting(3))),
-		"REQUESTING_DEMOTION counts for any term: it only orders candidates")
+		"older pooler (no intent): REQUESTING_DEMOTION counts, for any term")
+
+	declaresIntent := requesting(5)
+	declaresIntent.Intent = &clustermetadatapb.AvailabilityIntent{}
+	assert.False(t, PrefersNotToLead(poolerWithAvailability(poolerWithLeaderTerm(t, 5), declaresIntent)),
+		"a pooler that declares intent is judged by its preference alone, not REQUESTING_DEMOTION")
 	assert.False(t, PrefersNotToLead(poolerWithAvailability(poolerWithLeaderTerm(t, 5), &clustermetadatapb.AvailabilityStatus{
 		LeadershipStatus: &clustermetadatapb.LeadershipStatus{LeaderTerm: 5, Signal: clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_ACTIVE},
 	})))

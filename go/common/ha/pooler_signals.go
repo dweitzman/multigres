@@ -50,12 +50,20 @@ func CohortIneligible(r PoolerReport) bool {
 }
 
 // PrefersNotToLead reports whether a pooler would rather another candidate
-// lead: it declares PREFER_NOT, or it published REQUESTING_DEMOTION when it
-// resigned (poolers that predate the preference). It only orders
-// otherwise-equal candidates; see LeadershipPreference.
+// lead: it declares PREFER_NOT. A pooler that declares no intent at all
+// predates the preference, and resigns only by publishing REQUESTING_DEMOTION,
+// so that counts for it instead. It only orders otherwise-equal candidates;
+// see LeadershipPreference.
+//
+// A pooler that declares intent is judged by its preference alone, so a
+// REQUESTING_DEMOTION it publishes for other reasons (its postgres in
+// recovery, a failed Promote, or a resignation left from an earlier term)
+// doesn't rank it last.
 func PrefersNotToLead(r PoolerReport) bool {
-	return r.Availability.GetIntent().GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT ||
-		legacyRequestedDemotion(r)
+	if intent := r.Availability.GetIntent(); intent != nil {
+		return intent.GetLeadershipPreference() == clustermetadatapb.LeadershipPreference_LEADERSHIP_PREFERENCE_PREFER_NOT
+	}
+	return legacyRequestedDemotion(r)
 }
 
 // WriteBlocker is what, by a leader's own report, keeps it from accepting

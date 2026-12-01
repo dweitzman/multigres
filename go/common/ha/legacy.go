@@ -24,7 +24,8 @@ import (
 // and the multigres-operator) has moved to the leadership preference.
 
 // legacyRequestedDemotion reports whether a pooler published
-// REQUESTING_DEMOTION, for any term.
+// REQUESTING_DEMOTION, for any term. PrefersNotToLead reads it only for poolers
+// that predate the leadership preference.
 func legacyRequestedDemotion(r PoolerReport) bool {
 	return r.Availability.GetLeadershipStatus().GetSignal() == clustermetadatapb.LeadershipSignal_LEADERSHIP_SIGNAL_REQUESTING_DEMOTION
 }
