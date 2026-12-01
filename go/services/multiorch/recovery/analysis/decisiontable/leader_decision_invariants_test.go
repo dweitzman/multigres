@@ -79,8 +79,26 @@ var leaderInvariants = []leaderInvariant{
 	{
 		name: "a promotion holds failover only while its rule is new",
 		applies: func(c leaderCase) bool {
-			return !c.seen() || !c.ruleYoungerThan(defaultThresholds().connectGrace)
+			return !c.seen() || !c.ruleYoungerThan(defaultThresholds().promoteRunning)
 		},
+		holds: func(_ leaderCase, problems []types.Problem) bool {
+			return !hasCode(problems, types.ProblemLeaderPromotionInProgress)
+		},
+	},
+	{
+		name: "a running Promote under a new rule is held, not replaced",
+		applies: func(c leaderCase) bool {
+			return c.seen() && c.situation.toldToLead() && c.postgres.promoteRunning() &&
+				c.ruleYoungerThan(defaultThresholds().promoteRunning) &&
+				c.stepDown == stepDownNone && !c.tombstoned && !c.noLeader && !c.noRuleYet
+		},
+		holds: func(_ leaderCase, problems []types.Problem) bool {
+			return failoverProblem(problems) == nil && hasCode(problems, types.ProblemLeaderPromotionInProgress)
+		},
+	},
+	{
+		name:    "a promotion that can't finish is never held",
+		applies: func(c leaderCase) bool { return c.situation.toldToLead() && !c.postgres.promoteRunning() },
 		holds: func(_ leaderCase, problems []types.Problem) bool {
 			return !hasCode(problems, types.ProblemLeaderPromotionInProgress)
 		},

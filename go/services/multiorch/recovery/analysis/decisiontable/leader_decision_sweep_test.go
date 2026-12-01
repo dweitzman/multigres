@@ -42,7 +42,14 @@ type pgVariant struct {
 }
 
 func postgresVariants(th thresholds) []pgVariant {
-	vs := []pgVariant{{state: pgPrimary}, {state: pgStandby}, {state: pgPromoting}, {state: pgDown, silentFor: longAgo}}
+	vs := []pgVariant{
+		{state: pgPrimary},
+		{state: pgStandby},
+		{state: pgDown, silentFor: longAgo},
+		{state: pgPromoteBeforePgPromote},
+		{state: pgPromoting},
+		{state: pgPromoteAfterPgPromote},
+	}
 	for _, d := range around(th.pgResponse) {
 		vs = append(vs, pgVariant{state: pgSilent, silentFor: d}, pgVariant{state: pgDown, silentFor: d})
 	}
@@ -149,6 +156,9 @@ func sweepCases() []leaderCase {
 		cross(healthyLeader(), seenOrNot, upOrDown,
 			vary(allFollowerStates, func(c *leaderCase, v followerState) { c.followers = []followerState{fsRecruited, v} }),
 			vary(around(th.recruitAbandoned), func(c *leaderCase, v time.Duration) { c.recruitAge = v })),
+		// The running-Promote hold, exactly.
+		cross(healthyLeader(), seenOrNot, situations, postgres, ruleAges(around(th.promoteRunning)...),
+			followerPairs(replicationStates)),
 		// The report-age and quorum-commit thresholds, exactly.
 		cross(healthyLeader(), reportAges(around(th.leaderReport)...), situations, upOrDown, followerPairs(replicationStates),
 			vary(around(th.quorumCommits), func(c *leaderCase, v time.Duration) { c.quorumCommitAge = v }),
@@ -163,6 +173,10 @@ func sweepCases() []leaderCase {
 		cross(healthyLeader(), seenOrNot, postgres, newOrOld,
 			vary(followerSets(4, replicationStates), func(c *leaderCase, v []followerState) { c.policy, c.followers = policyAny3of5, v })),
 	)
+	// A Promote runs only where the pooler was told to lead.
+	cases = slices.DeleteFunc(cases, func(c leaderCase) bool {
+		return c.postgres.promoteRunning() && !c.situation.toldToLead()
+	})
 	for i := range cases {
 		cases[i] = cases[i].realistic()
 	}

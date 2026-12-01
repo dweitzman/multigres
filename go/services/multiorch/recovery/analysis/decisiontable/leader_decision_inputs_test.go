@@ -44,7 +44,7 @@ func availability(h *multiorchdatapb.PoolerHealthState) *clustermetadatapb.Avail
 func setCasePostgres(h *multiorchdatapb.PoolerHealthState, p postgresState, silentFor time.Duration, now time.Time) {
 	facts := &clustermetadatapb.AvailabilityFacts{
 		RecoveryMode:   clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_UNKNOWN,
-		PromoteRunning: new(p == pgPromoting),
+		PromoteRunning: new(p.promoteRunning()),
 	}
 	availability(h).Facts = facts
 	s := h.Status
@@ -60,6 +60,17 @@ func setCasePostgres(h *multiorchdatapb.PoolerHealthState, p postgresState, sile
 		if p == pgStandby {
 			facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
 		}
+	case pgPromoteBeforePgPromote:
+		s.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY
+		s.PostgresRunning, s.PostgresReady = true, true
+		h.LastPostgresReadyTime = timestamppb.New(now)
+		facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY
+	case pgPromoteAfterPgPromote:
+		// Status says PROMOTING until postgres accepts connections.
+		s.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING
+		s.PostgresRunning = true
+		h.LastPostgresReadyTime = timestamppb.New(now.Add(-time.Second))
+		facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY
 	case pgPromoting:
 		// Still in recovery until pg_promote completes.
 		facts.RecoveryMode = clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY

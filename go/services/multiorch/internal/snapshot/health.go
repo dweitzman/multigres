@@ -20,7 +20,6 @@ import (
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	"github.com/multigres/multigres/go/common/ha"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
-	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 )
 
 // observationAge reports how long ago — on the orchestrator's clock — h's
@@ -72,9 +71,8 @@ const DefaultLeaderWriteFreshness = 15 * time.Second
 
 // LeaderWritesProgressing reports whether it looks safe to attempt a
 // leader-led rule write right now (a cohort reconcile, a no-op rule advance,
-// etc.): a recent health report, postgres genuinely out of recovery (a
-// resigning leader can still be a writable primary — recovery mode is what
-// actually precludes writes), and the shard's highest intended rule fully
+// etc.): a recent health report, a leader that can write (ha.LeaderCanWrite; a
+// leaving leader still can), and the shard's highest intended rule fully
 // decided — no outstanding proposal to race against.
 //
 // TODO: this is a proxy for "the leader can currently commit a synchronous
@@ -89,8 +87,5 @@ func LeaderWritesProgressing(leader *multiorchdatapb.PoolerHealthState, intended
 	if !ok || age > freshness {
 		return false
 	}
-	if leader.GetStatus().GetPostgresStatus() != multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY {
-		return false
-	}
-	return intendedRule.IsDecided()
+	return ha.LeaderCanWrite(Report(leader)) && intendedRule.IsDecided()
 }

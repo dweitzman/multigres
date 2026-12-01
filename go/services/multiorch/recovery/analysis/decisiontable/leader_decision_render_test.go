@@ -154,24 +154,45 @@ func describePooler(sa *snapshot.Shard, p *multiorchdatapb.PoolerHealthState) st
 // describePostgres renders a pooler's postgres, or "" if it reported none.
 func describePostgres(sa *snapshot.Shard, p *multiorchdatapb.PoolerHealthState) string {
 	st := p.GetStatus()
-	if st.GetPostgresStatus() == multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN && p.GetLastPostgresReadyTime() == nil {
+	facts := p.GetAvailabilityStatus().GetFacts()
+	if st.GetPostgresStatus() == multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN && p.GetLastPostgresReadyTime() == nil && facts == nil {
 		return ""
 	}
-	if !st.GetPostgresRunning() {
-		return "postgres not running, last answered " + ago(sa, p.GetLastPostgresReadyTime())
+	var s string
+	switch {
+	case !st.GetPostgresRunning():
+		s = "postgres not running, last answered " + ago(sa, p.GetLastPostgresReadyTime())
+	default:
+		s = describeRecoveryMode(p)
+		if !st.GetPostgresReady() {
+			s = fmt.Sprintf("%s, last answered %s", s, ago(sa, p.GetLastPostgresReadyTime()))
+		}
 	}
-	state := map[multipoolermanagerdatapb.PostgresStatus]string{
-		multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY:   "postgres is a primary",
-		multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY:   "postgres is a standby",
-		multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PROMOTING: "postgres is promoting",
-	}[st.GetPostgresStatus()]
+	if facts.GetPromoteRunning() {
+		s += "; Promote running"
+	}
+	return s
+}
+
+// describeRecoveryMode renders a running postgres's recovery mode from the
+// pooler's facts, or from Status for a report without them.
+func describeRecoveryMode(p *multiorchdatapb.PoolerHealthState) string {
+	var state string
+	if facts := p.GetAvailabilityStatus().GetFacts(); facts != nil {
+		state = map[clustermetadatapb.PostgresRecoveryMode]string{
+			clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_PRIMARY:     "postgres is a primary",
+			clustermetadatapb.PostgresRecoveryMode_POSTGRES_RECOVERY_MODE_IN_RECOVERY: "postgres is a standby",
+		}[facts.GetRecoveryMode()]
+	} else {
+		state = map[multipoolermanagerdatapb.PostgresStatus]string{
+			multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY: "postgres is a primary",
+			multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_STANDBY: "postgres is a standby",
+		}[p.GetStatus().GetPostgresStatus()]
+	}
 	if state == "" {
-		state = "postgres running"
+		return "postgres running"
 	}
-	if st.GetPostgresReady() {
-		return state
-	}
-	return fmt.Sprintf("%s, last answered %s", state, ago(sa, p.GetLastPostgresReadyTime()))
+	return state
 }
 
 // describeReplication renders a follower's replication.

@@ -136,3 +136,23 @@ func TestRuleTransition_IsRevokedByMatchesIsRuleRevoked(t *testing.T) {
 	}
 	assert.False(t, NewRuleTransition(&clustermetadatapb.RulePosition{Decision: transitionRule(5, "a")}).IsRevokedBy(nil))
 }
+
+func TestWALAndIntendedTransitions(t *testing.T) {
+	self := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "self"}
+	wal := &clustermetadatapb.RulePosition{Decision: transitionRule(5, "other")}
+	told := transitionRule(6, "self")
+	told.LeaderId = self
+	recorded := &clustermetadatapb.RulePosition{Decision: wal.GetDecision(), Proposal: told}
+	cs := &clustermetadatapb.ConsensusStatus{
+		Id:                 self,
+		CurrentPosition:    &clustermetadatapb.PoolerPosition{Position: wal},
+		ReplicationPrimary: &clustermetadatapb.ReplicationPrimary{Position: recorded},
+	}
+
+	assert.Same(t, wal, WALTransition(cs).Position(), "the WAL rule is the pooler's own position")
+	assert.Equal(t, 0, IntendedTransition(cs).CompareAuthority(NewRuleTransition(recorded)), "told a newer rule: that is the intended one")
+	assert.Positive(t, IntendedTransition(cs).CompareAuthority(WALTransition(cs)), "intended ahead of the WAL: told but not yet written")
+
+	cs.ReplicationPrimary = nil
+	assert.Equal(t, 0, IntendedTransition(cs).CompareAuthority(WALTransition(cs)), "told nothing newer: intended is the WAL rule")
+}

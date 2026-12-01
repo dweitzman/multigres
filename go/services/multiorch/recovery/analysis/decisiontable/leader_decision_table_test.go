@@ -63,8 +63,6 @@ func newKnownBug(text string) knownBug {
 }
 
 var (
-	bugPromotionWithoutBound = newKnownBug("should keep holding with an alert while the promotion runs, then replace the leader once it has run too long: the alert stops after 10s and a hung Promote is waited on with no limit")
-	bugStepDownDuringHold    = newKnownBug("should replace the leader immediately: it is stepping down, but is held for its promotion first")
 	bugUndecidedExcusesStall = newKnownBug("should replace the leader: its own rule change that never decides excuses stalled writes forever")
 	bugNoQuorumCanConfirm    = newKnownBug("should replace the leader: no quorum of its followers can confirm its writes, so it can't commit")
 	bugRevokedByFollowers    = newKnownBug("should replace the leader: a revocation set of followers has revoked its term")
@@ -171,13 +169,23 @@ func decisionSections() []decisionSection {
 				withNote("fails over at once, though the pooler restarts a stopped postgres within seconds; a short grace might avoid an unneeded failover"),
 			tc("postgres stopped "+s(th.pgResponse-sec)+" ago", stopped(th.pgResponse-sec)),
 			tc("postgres stopped "+s(th.pgResponse+sec)+" ago", stopped(th.pgResponse+sec)),
-			tc("told it leads a new term, pg_promote running "+s(th.connectGrace-sec),
-				promoting, ruleAge(th.connectGrace-sec)),
-			tc("told it leads a new term, pg_promote running "+s(th.connectGrace),
-				promoting, ruleAge(th.connectGrace)).withBug(bugPromotionWithoutBound),
-			tc("told it leads a new term, pg_promote running "+s(th.connectGrace+sec),
-				promoting, ruleAge(th.connectGrace+sec)).withBug(bugPromotionWithoutBound),
-			tc("told it leads a new term, pg_promote running 1h", promoting).withBug(bugPromotionWithoutBound),
+		}},
+		{"A promotion", []tableCase{
+			tc("Promote running "+s(th.promoteRunning-sec)+", before pg_promote",
+				promoting, pg(pgPromoteBeforePgPromote), ruleAge(th.promoteRunning-sec)),
+			tc("Promote running "+s(th.promoteRunning-sec)+", in pg_promote",
+				promoting, ruleAge(th.promoteRunning-sec)),
+			tc("Promote running "+s(th.promoteRunning-sec)+", after pg_promote",
+				promoting, pg(pgPromoteAfterPgPromote), ruleAge(th.promoteRunning-sec)),
+			tc("Promote running "+s(th.promoteRunning)+", in pg_promote",
+				promoting, ruleAge(th.promoteRunning)),
+			tc("Promote running "+s(th.promoteRunning+sec)+", in pg_promote",
+				promoting, ruleAge(th.promoteRunning+sec)),
+			tc("Promote running 1h, in pg_promote", promoting),
+			tc("told it leads a new term "+s(sec)+" ago, no Promote running, postgres a standby",
+				standing(sitToldToTakeOver), pg(pgStandby), ruleAge(sec)),
+			tc("told it leads a new term "+s(sec)+" ago, no Promote running, postgres a primary",
+				standing(sitToldToTakeOver), ruleAge(sec)),
 		}},
 		{"A promotion while quorum commits lag", []tableCase{
 			tc("pg_promote running for "+s(th.connectGrace-sec)+", no commit since",
@@ -219,7 +227,8 @@ func decisionSections() []decisionSection {
 		{"Stepping down", []tableCase{
 			tc("says it is leaving the cohort", stepping(stepDownIneligible)),
 			tc("says it is leaving the cohort, pg_promote running, rule written "+s(th.connectGrace-sec)+" ago",
-				stepping(stepDownIneligible), promoting, ruleAge(th.connectGrace-sec)).withBug(bugStepDownDuringHold),
+				stepping(stepDownIneligible), promoting, ruleAge(th.connectGrace-sec)).
+				withNote("replacing it needs a takeover that revokes term 6, and a leader leaving the cohort isn't recruited, so without prior none can"),
 			tc("said it was leaving the cohort, then went silent", stepping(stepDownIneligible), unseen),
 			tc("asks to step down", stepping(stepDownRequested)),
 			tc("asks to step down, postgres isn't running", stepping(stepDownRequested), pg(pgDown)),
@@ -412,7 +421,7 @@ func analyzeAllowingErrors(c leaderCase, analyzers []analysis.Analyzer) ([]types
 }
 
 var (
-	durationPattern = regexp.MustCompile(`\b\d+(\.\d+)?(ns|µs|ms|s|m|h)\b`)
+	durationPattern = regexp.MustCompile(`\b(\d+(\.\d+)?(ns|µs|ms|s|m|h))+\b`)
 	// ShardStuck names the problem it would otherwise act on.
 	causePattern       = regexp.MustCompile(`\(Leader\w+\)`)
 	componentIDPattern = regexp.MustCompile(`multipooler-zone\d-[\w-]+`)
@@ -434,7 +443,9 @@ func messageTemplate(p types.Problem) string {
 // by a phrase each contains, so a case that switches between them shows up.
 var problemReasons = map[types.ProblemCode][]struct{ phrase, tag string }{
 	types.ProblemLeaderUnhealthy: {
-		{"in recovery", "standby"},
+		{"postgres is a standby", "standby"},
+		{"past the grace period", "promotion-overdue"},
+		{"stopped before finishing", "promotion-abandoned"},
 		{"postgres is unhealthy", "postgres"},
 	},
 	types.ProblemCohortMemberIneligible: {

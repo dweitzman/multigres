@@ -53,6 +53,13 @@ const (
 	sitRecruitedByOther
 )
 
+// toldToLead reports whether, in s, the pooler was told by RPC a rule that
+// makes it leader, as a Promote does before pg_promote. Only then can a Promote
+// run.
+func (s situation) toldToLead() bool {
+	return s == sitToldToTakeOver || s == sitTakeoverProposed || s == sitRePromoted
+}
+
 var allSituations = []situation{
 	sitLeads, sitOwnChangePending, sitToldToTakeOver, sitTakeoverProposed,
 	sitRePromoted, sitRecruitedByOther,
@@ -64,13 +71,23 @@ type postgresState int
 const (
 	pgPrimary postgresState = iota
 	pgStandby
-	// pg_promote is running.
+	// Promote is running, before pg_promote: postgres is still in recovery.
+	pgPromoteBeforePgPromote
+	// Promote is running pg_promote.
 	pgPromoting
+	// Promote is running, after pg_promote, until postgres accepts
+	// connections: postgres is a primary, and the rule isn't written yet.
+	pgPromoteAfterPgPromote
 	// Running but not answering pg_isready, for leaderCase.silentFor.
 	pgSilent
 	// Not running.
 	pgDown
 )
+
+// promoteRunning reports whether p is a state of a running Promote.
+func (p postgresState) promoteRunning() bool {
+	return p == pgPromoteBeforePgPromote || p == pgPromoting || p == pgPromoteAfterPgPromote
+}
 
 // followerState is what a follower reports about its replication from the
 // leader.
@@ -320,7 +337,8 @@ type thresholds struct {
 	leaderReport     time.Duration // a leader report older than this isn't trusted
 	followerReport   time.Duration // a follower report older than this isn't trusted
 	keepalive        time.Duration // a follower that hasn't heard from the leader for longer isn't streaming
-	connectGrace     time.Duration // followers get this long to reach a new leader; promotions are held as long
+	connectGrace     time.Duration // followers get this long to reach a new leader
+	promoteRunning   time.Duration // a running Promote holds failover until its rule is this old
 	pgResponse       time.Duration // postgres silent longer than this is unhealthy
 	quorumCommits    time.Duration // quorum commits older than this have stalled
 	recruitAbandoned time.Duration // a follower recruited longer ago, with no leader named, is reconnected
@@ -336,6 +354,7 @@ var decisionTableThresholds = thresholds{
 	followerReport:   decisionTablePolicy.FollowerStreamFreshness,
 	keepalive:        30 * time.Second, // the analyzer's default; the cases report no wal_receiver_status_interval
 	connectGrace:     decisionTablePolicy.ConnectReplicasToNewLeaderGrace,
+	promoteRunning:   decisionTablePolicy.PromoteRunningGrace,
 	pgResponse:       decisionTablePolicy.LeaderPostgresResponseThreshold,
 	quorumCommits:    decisionTablePolicy.QuorumCommitStaleAfter,
 	recruitAbandoned: decisionTablePolicy.RecruitAbandonedAfter,
@@ -348,11 +367,12 @@ func (th thresholds) String() string {
 	return fmt.Sprintf(`leader report trusted for         %s
 follower report trusted for       %s
 follower keepalive stale after    %s
-followers connect, promotion held %s
+followers connect to a new leader %s
+a running Promote is held for     %s
 postgres silent before unhealthy  %s
 quorum commits stalled after      %s
 recruit abandoned after           %s
-`, th.leaderReport, th.followerReport, th.keepalive, th.connectGrace, th.pgResponse, th.quorumCommits, th.recruitAbandoned)
+`, th.leaderReport, th.followerReport, th.keepalive, th.connectGrace, th.promoteRunning, th.pgResponse, th.quorumCommits, th.recruitAbandoned)
 }
 
 // decisionTableNow is fixed so the table is the same on every run.
