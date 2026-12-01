@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/ha"
 	"github.com/multigres/multigres/go/common/mterrors"
 	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
@@ -140,11 +141,10 @@ func intendedLeaderObservedLive(sa *snapshot.Shard) bool {
 	return observationFresh(sa.IntendedLeaderHealth(), sa.Now, sa.AvailabilityPolicy.LeaderLivenessFreshness)
 }
 
-// intendedLeaderHasResigned reports whether the leader has voluntarily signalled it
-// should be replaced — cohort-eligibility INELIGIBLE or a term-matched
-// REQUESTING_DEMOTION — read from its self-reported AvailabilityStatus.
+// intendedLeaderHasResigned reports whether the leader says it is leaving (see
+// ha.LeaderLeaving).
 func intendedLeaderHasResigned(sa *snapshot.Shard) bool {
-	return types.LeaderNeedsReplacement(sa.IntendedLeaderHealth())
+	return ha.LeaderLeaving(snapshot.Report(sa.IntendedLeaderHealth()))
 }
 
 // intendedLeaderShutdownTombstoned reports whether the shard's leader has been observed in
