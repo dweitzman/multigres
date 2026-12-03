@@ -153,12 +153,22 @@ pgcatalog: ## Generate the builtin PostgreSQL catalog tables.
 
 ##@ Build
 
+# Regenerate golden files: tests using go/tools/testgolden rewrite them instead
+# of comparing. Review the diff before committing.
+update-golden: ## Regenerate golden test files (review the diff afterwards).
+	UPDATE_GOLDEN=1 go test -short $$(grep -rl --include='*_test.go' 'testgolden.Check' go | xargs -n1 dirname | sort -u | sed 's|^|./|')
+
+# Build tags for test-only code, set in debug and coverage builds; release
+# builds leave them out. faultinject lets end-to-end tests inject faults (see
+# go/common/faultinject; without the tag its calls compile away).
+TEST_BUILD_TAGS := faultinject
+
 # Build Go binaries only (debug, with symbols)
 build: ## Build Go binaries (debug, with symbols).
 	mkdir -p $(BIN_DIR)
 	@for cmd in $(CMDS); do \
 		echo "Building $$cmd (debug)"; \
-		go build -o $(BIN_DIR)/$$cmd ./go/cmd/$$cmd; \
+		go build -tags "$(TEST_BUILD_TAGS)" -o $(BIN_DIR)/$$cmd ./go/cmd/$$cmd; \
 	done
 
 # Build Go binaries with coverage
@@ -166,7 +176,7 @@ build-coverage:
 	mkdir -p bin/cov/
 	@for cmd in $(CMDS); do \
 		echo "Building $$cmd (coverage)"; \
-		go build -cover -covermode=atomic -coverpkg=./... -o $(BIN_DIR)/cov/$$cmd ./go/cmd/$$cmd; \
+		go build -tags "$(TEST_BUILD_TAGS)" -cover -covermode=atomic -coverpkg=./... -o $(BIN_DIR)/cov/$$cmd ./go/cmd/$$cmd; \
 	done
 
 # Build Go binaries only (release, static, stripped)
