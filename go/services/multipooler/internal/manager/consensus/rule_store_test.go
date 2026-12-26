@@ -244,14 +244,14 @@ func TestExpectedSyncStandbyPolicy(t *testing.T) {
 		_, err := expectedSyncStandbyPolicy(&clustermetadatapb.RulePosition{
 			Decision: &clustermetadatapb.ShardRule{},
 		})
-		require.ErrorContains(t, err, "no decision durability policy")
+		require.ErrorContains(t, err, "failed to parse durability policy from decision: durability policy is nil")
 	})
 
 	t.Run("invalid decision durability policy errors", func(t *testing.T) {
 		_, err := expectedSyncStandbyPolicy(&clustermetadatapb.RulePosition{
 			Decision: &clustermetadatapb.ShardRule{DurabilityPolicy: invalidPolicy},
 		})
-		require.ErrorContains(t, err, "invalid decision durability policy")
+		require.ErrorContains(t, err, "failed to parse durability policy from decision")
 	})
 
 	t.Run("no proposal returns decision policy directly", func(t *testing.T) {
@@ -275,7 +275,7 @@ func TestExpectedSyncStandbyPolicy(t *testing.T) {
 				RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 2},
 			},
 		})
-		require.ErrorContains(t, err, "no proposal durability policy")
+		require.ErrorContains(t, err, "failed to parse durability policy from rule: durability policy is nil")
 	})
 
 	t.Run("invalid proposal durability policy errors", func(t *testing.T) {
@@ -289,7 +289,7 @@ func TestExpectedSyncStandbyPolicy(t *testing.T) {
 				DurabilityPolicy: invalidPolicy,
 			},
 		})
-		require.ErrorContains(t, err, "invalid proposal durability policy")
+		require.ErrorContains(t, err, "failed to parse durability policy from rule")
 	})
 
 	t.Run("proposal present with same cohort and N returns that policy", func(t *testing.T) {
@@ -340,7 +340,7 @@ func TestExpectedSyncStandbyPolicy(t *testing.T) {
 				DurabilityPolicy: atLeastN(1),
 			},
 		})
-		require.ErrorContains(t, err, "computing decision->proposal transition")
+		require.ErrorContains(t, err, "unsupported leader-led rule change")
 	})
 }
 

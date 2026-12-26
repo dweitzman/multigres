@@ -243,30 +243,26 @@ func (o observedOutgoingRule) proveRevokedByRecruitment() error {
 	if o.transition.IsDecided() {
 		return nil
 	}
-	return o.proveProposalFrozen(policy)
+	return o.proveProposalFrozen()
 }
 
 // proveProposalFrozen requires the unrecruited members of the undecided
 // proposal's cohort to be unable to commit under its policy, unless the
 // proposal cannot have been decided.
-func (o observedOutgoingRule) proveProposalFrozen(decisionPolicy DurabilityPolicy) error {
-	decision := o.transition.Decision()
+func (o observedOutgoingRule) proveProposalFrozen() error {
 	proposal := o.transition.Proposal()
 	proposalPolicy, err := NewPolicyFromProto(proposal.GetDurabilityPolicy())
 	if err != nil {
 		return fmt.Errorf("failed to parse durability policy from rule: %w", err)
 	}
-	transition, err := BuildPolicyTransition(
-		PolicyWithCohort{Policy: decisionPolicy, Cohort: decision.GetCohortMembers()},
-		PolicyWithCohort{Policy: proposalPolicy, Cohort: proposal.GetCohortMembers()},
-	)
+	both, err := o.transition.WritePolicy()
 	if err != nil {
 		// Promote can never decide such a proposal, so nothing can commit under it.
 		// A RecruitmentResult can only be built through checkRecruitsCanFinalizeProposal,
 		// which rejects it.
 		return nil //nolint:nilerr // rejected as undecidable, not by this safety check
 	}
-	if !o.proposalMayBeDecided(transition.Both) {
+	if !o.proposalMayBeDecided(both) {
 		return nil
 	}
 	cohort := proposal.GetCohortMembers()
@@ -342,25 +338,12 @@ func (r revokedOutgoingRule) checkLeaderCanDecideProposal(leader *clustermetadat
 // canDecide checks that the recruits can satisfy the "Both" policy of t's
 // decision and proposal, which Promote needs to decide the proposal.
 func (r revokedOutgoingRule) canDecide(t RuleTransition) error {
-	decision := t.Decision()
-	decisionPolicy, err := NewPolicyFromProto(decision.GetDurabilityPolicy())
-	if err != nil {
-		return fmt.Errorf("failed to parse durability policy from decision: %w", err)
-	}
-	proposal := t.PossiblyUndecidedRule()
-	proposalPolicy, err := NewPolicyFromProto(proposal.GetDurabilityPolicy())
-	if err != nil {
-		return fmt.Errorf("failed to parse durability policy from rule: %w", err)
-	}
-	transition, err := BuildPolicyTransition(
-		PolicyWithCohort{Policy: decisionPolicy, Cohort: decision.GetCohortMembers()},
-		PolicyWithCohort{Policy: proposalPolicy, Cohort: proposal.GetCohortMembers()},
-	)
+	both, err := t.WritePolicy()
 	if err != nil {
 		return fmt.Errorf("outgoing proposal cannot be finalized: %w", err)
 	}
-	reachable := statusesToIDs(filterCohortStatuses(transition.Both.Cohort, r.recruited))
-	if err := transition.Both.Policy.SatisfiedBy(reachable); err != nil {
+	reachable := statusesToIDs(filterCohortStatuses(both.Cohort, r.recruited))
+	if err := both.Policy.SatisfiedBy(reachable); err != nil {
 		return fmt.Errorf("outgoing proposal cannot be finalized: recruited members cannot satisfy its policy: %w", err)
 	}
 	return nil

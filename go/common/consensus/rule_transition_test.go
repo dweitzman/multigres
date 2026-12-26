@@ -136,3 +136,73 @@ func TestRuleTransition_IsRevokedByMatchesIsRuleRevoked(t *testing.T) {
 	}
 	assert.False(t, NewRuleTransition(&clustermetadatapb.RulePosition{Decision: transitionRule(5, "a")}).IsRevokedBy(nil))
 }
+
+func TestRuleTransition_WritePolicy(t *testing.T) {
+	a, b, c := poolerIDs.zone1.a, poolerIDs.zone1.b, poolerIDs.zone1.c
+	three := makeRule(ruleNum(5, 0), atLeast(2), a, b, c)
+	unknown := &clustermetadatapb.DurabilityPolicy{QuorumType: clustermetadatapb.QuorumType_QUORUM_TYPE_UNKNOWN}
+
+	for _, tt := range []struct {
+		name       string
+		decision   *clustermetadatapb.ShardRule
+		proposal   *clustermetadatapb.ShardRule
+		wantPolicy DurabilityPolicy
+		wantCohort []*clustermetadatapb.ID
+		wantErr    string
+	}{
+		{
+			name:     "a decided rule: its own policy",
+			decision: three, wantPolicy: AtLeastNPolicy{N: 2}, wantCohort: three.CohortMembers,
+		},
+		{
+			name:     "a shrinking cohort: the new, smaller one",
+			decision: three, proposal: makeRule(ruleNum(5, 1), atLeast(2), a, b),
+			wantPolicy: AtLeastNPolicy{N: 2}, wantCohort: []*clustermetadatapb.ID{a, b},
+		},
+		{
+			name:     "a growing cohort: the old, smaller one",
+			decision: makeRule(ruleNum(5, 0), atLeast(2), a, b), proposal: makeRule(ruleNum(5, 1), atLeast(2), a, b, c),
+			wantPolicy: AtLeastNPolicy{N: 2}, wantCohort: []*clustermetadatapb.ID{a, b},
+		},
+		{
+			name:     "a changing count: the larger one",
+			decision: three, proposal: makeRule(ruleNum(5, 1), atLeast(1), a, b, c),
+			wantPolicy: AtLeastNPolicy{N: 2}, wantCohort: three.CohortMembers,
+		},
+		{
+			name:     "a change no one policy covers",
+			decision: three, proposal: makeRule(ruleNum(5, 1), atLeast(1), a, b),
+			wantErr: "unsupported leader-led rule change: both N and cohort changed simultaneously",
+		},
+		{
+			name:    "no rule",
+			wantErr: "failed to parse durability policy from decision: durability policy is nil",
+		},
+		{
+			name:     "a decision with an unknown policy",
+			decision: makeRule(ruleNum(5, 0), unknown, a, b, c),
+			wantErr:  "failed to parse durability policy from decision: unsupported quorum type: QUORUM_TYPE_UNKNOWN",
+		},
+		{
+			name:     "a proposal without a policy",
+			decision: three, proposal: makeRule(ruleNum(5, 1), nil, a, b, c),
+			wantErr: "failed to parse durability policy from rule: durability policy is nil",
+		},
+		{
+			name:     "a proposal with an unknown policy",
+			decision: three, proposal: makeRule(ruleNum(5, 1), unknown, a, b, c),
+			wantErr: "failed to parse durability policy from rule: unsupported quorum type: QUORUM_TYPE_UNKNOWN",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := NewRuleTransition(&clustermetadatapb.RulePosition{Decision: tt.decision, Proposal: tt.proposal}).WritePolicy()
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantPolicy, got.Policy)
+			assert.Equal(t, tt.wantCohort, got.Cohort)
+		})
+	}
+}

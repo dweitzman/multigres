@@ -15,7 +15,6 @@
 package consensus
 
 import (
-	"errors"
 	"fmt"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
@@ -82,35 +81,28 @@ func (t RuleTransition) PossiblyUndecidedRule() *clustermetadatapb.ShardRule {
 
 // WritePolicy is the policy, with its cohort, that a write made under this
 // transition must satisfy to be acknowledged: the decision's alone when no
-// proposal is outstanding, or the one that satisfies both the decision's and
-// the proposal's (PolicyTransition.Both) while a rule change is in flight. It
-// fails when the decision carries no policy, when an outstanding proposal
-// carries none (a well-formed proposal always has full ShardRule content, so
-// that is corrupt state rather than "no proposal"), or when the change from
-// one to the other is not one BuildPolicyTransition supports.
+// proposal is outstanding, or one that satisfies both the decision's and the
+// proposal's (PolicyTransition.Both) while a rule change is in flight. It fails
+// when either policy is missing or malformed, or when no single policy covers the
+// change from one to the other (see BuildPolicyTransition).
 func (t RuleTransition) WritePolicy() (PolicyWithCohort, error) {
 	decision := t.Decision()
-	if decision.GetDurabilityPolicy() == nil {
-		return PolicyWithCohort{}, errors.New("no decision durability policy")
-	}
-	outgoing, err := NewPolicyWithCohort(decision.GetCohortMembers(), decision.GetDurabilityPolicy())
+	decisionPolicy, err := NewPolicyFromProto(decision.GetDurabilityPolicy())
 	if err != nil {
-		return PolicyWithCohort{}, fmt.Errorf("invalid decision durability policy: %w", err)
+		return PolicyWithCohort{}, fmt.Errorf("failed to parse durability policy from decision: %w", err)
 	}
+	outgoing := PolicyWithCohort{Policy: decisionPolicy, Cohort: decision.GetCohortMembers()}
 	if t.IsDecided() {
 		return outgoing, nil
 	}
 	proposal := t.Proposal()
-	if proposal.GetDurabilityPolicy() == nil {
-		return PolicyWithCohort{}, errors.New("no proposal durability policy")
-	}
-	incoming, err := NewPolicyWithCohort(proposal.GetCohortMembers(), proposal.GetDurabilityPolicy())
+	proposalPolicy, err := NewPolicyFromProto(proposal.GetDurabilityPolicy())
 	if err != nil {
-		return PolicyWithCohort{}, fmt.Errorf("invalid proposal durability policy: %w", err)
+		return PolicyWithCohort{}, fmt.Errorf("failed to parse durability policy from rule: %w", err)
 	}
-	transition, err := BuildPolicyTransition(outgoing, incoming)
+	transition, err := BuildPolicyTransition(outgoing, PolicyWithCohort{Policy: proposalPolicy, Cohort: proposal.GetCohortMembers()})
 	if err != nil {
-		return PolicyWithCohort{}, fmt.Errorf("computing decision->proposal transition: %w", err)
+		return PolicyWithCohort{}, err
 	}
 	return transition.Both, nil
 }

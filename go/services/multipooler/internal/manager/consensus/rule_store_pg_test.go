@@ -1690,7 +1690,7 @@ func TestRuleStorePG_ReconcileGUC_InvalidPolicy(t *testing.T) {
 
 	err = rs.ReconcileGUC(ctx, false /* inRecovery */)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "ReconcileGUC: invalid decision durability policy")
+	assert.Contains(t, err.Error(), "ReconcileGUC: failed to parse durability policy from decision")
 }
 
 func TestRuleStorePG_ReadCurrentRule_ParseFailureFromBogusQuorumType(t *testing.T) {
