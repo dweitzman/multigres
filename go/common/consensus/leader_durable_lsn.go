@@ -88,21 +88,24 @@ func LeaderDurableLSN(leader *clustermetadatapb.ConsensusStatus, others []*clust
 	return 0, fmt.Errorf("no WAL under rule %s is shown to be durable: %w", transition, err)
 }
 
-// checkLeads returns an error unless cs, which reports transition, is the status of a
-// pooler that leads its latest rule as far as it knows. The WAL of any other pooler may
-// come from a leader whose rule it has not replayed yet.
+// checkLeads returns an error unless cs, which reports transition, is the status of the
+// leader of its latest rule and its WAL belongs to that rule's term.
+//
+// WAL stays durable after its leader is deposed, so this is not about whether the pooler
+// still leads. It is about the term: WAL from a later term is reported under the old rule
+// until the later rule is replayed or written.
 func checkLeads(cs *clustermetadatapb.ConsensusStatus, transition RuleTransition) error {
 	rule := transition.PossiblyUndecidedRule()
 	if !RuleNamesLeader(rule, cs.GetId()) {
 		return fmt.Errorf("the pooler does not lead its rule %s", transition)
 	}
-	// Even a leader chosen again for the later term is refused: until it writes its
-	// new rule it reports the old term, but what it writes belongs to the new one.
+	// Its newest WAL may be from the later term, even if it was chosen to lead that term
+	// too: what it writes before its new rule is still reported under the old one.
 	if transition.IsRevokedBy(cs.GetTermRevocation()) {
 		return fmt.Errorf("the leader of rule %s has promised a later term", transition)
 	}
-	// A leader that was told to follow another takes no promise. This is kept in memory,
-	// so a pooler that has restarted since does not report it.
+	// The same, for a leader told to follow another, which takes no promise. This is kept
+	// in memory, so a pooler that has restarted since does not report it.
 	told := PossiblyUndecidedRule(cs.GetReplicationPrimary().GetPosition()).GetRuleNumber()
 	if told.GetCoordinatorTerm() > rule.GetRuleNumber().GetCoordinatorTerm() {
 		return fmt.Errorf("the leader of rule %s knows of the later rule %s", transition, FormatRuleNumber(told))
