@@ -87,6 +87,9 @@ type catalogStoreTest struct {
 	leader  string // the leader's WAL position; "" makes reading it fail
 	standby string // the standby's; "" leaves it unreachable
 	asked   int    // times a member was asked
+	// self and member, when set, give the statuses instead.
+	self   func() *clustermetadatapb.ConsensusStatus
+	member func(id *clustermetadatapb.ID) *clustermetadatapb.ConsensusStatus
 }
 
 func newCatalogStoreTest(t *testing.T) *catalogStoreTest {
@@ -97,15 +100,21 @@ func newCatalogStoreTest(t *testing.T) *catalogStoreTest {
 	st.store.selfStatus = func(context.Context) (*clustermetadatapb.ConsensusStatus, error) {
 		st.mu.Lock()
 		defer st.mu.Unlock()
+		if st.self != nil {
+			return st.self(), nil
+		}
 		if st.leader == "" {
 			return nil, errors.New("postgres is not reachable")
 		}
 		return catalogTestStatus(testPoolerID, 2, st.leader), nil
 	}
-	st.store.memberStatus = func(context.Context, *clustermetadatapb.ID) (*clustermetadatapb.ConsensusStatus, error) {
+	st.store.memberStatus = func(_ context.Context, id *clustermetadatapb.ID) (*clustermetadatapb.ConsensusStatus, error) {
 		st.mu.Lock()
 		defer st.mu.Unlock()
 		st.asked++
+		if st.member != nil {
+			return st.member(id), nil
+		}
 		if st.standby == "" {
 			return nil, errors.New("the standby is not reachable")
 		}
@@ -473,6 +482,53 @@ func TestCatalogStore_ALaterTermDoesNotHoldThisLeadersWrite(t *testing.T) {
 		}
 		return status, nil
 	}
+	st.readFails(t)
+}
+
+// The cohort changed after the write, and the standby that has not acknowledged it is
+// gone for good. The new cohort can still show the write to be durable.
+func TestCatalogStore_ARuleChangeAsksTheNewCohort(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/100", "0/100")
+	st.requireDurable(t, t.Context(), st.store.beginRead())
+	st.write(t, "0/200")
+	st.set("0/200", "")
+	st.readFails(t)
+
+	replacement := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "cell1", Name: "replacement"}
+	changed := func(id *clustermetadatapb.ID) *clustermetadatapb.ConsensusStatus {
+		status := catalogTestStatus(testPoolerID, 2, "0/300")
+		status.Id = id
+		rule := status.GetCurrentPosition().GetPosition().GetDecision()
+		rule.RuleNumber = proto.Clone(rule.RuleNumber).(*clustermetadatapb.RuleNumber)
+		rule.RuleNumber.LeaderSubterm++
+		rule.CohortMembers = []*clustermetadatapb.ID{testPoolerID, replacement}
+		return status
+	}
+	st.mu.Lock() // the store calls these from its own goroutine
+	st.self = func() *clustermetadatapb.ConsensusStatus { return changed(testPoolerID) }
+	st.member = func(id *clustermetadatapb.ID) *clustermetadatapb.ConsensusStatus { return changed(id) }
+	st.mu.Unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	st.requireDurable(t, ctx, st.store.beginRead())
+}
+
+// A write recorded in an earlier term is not shown to be durable by a later term's WAL,
+// although that is at a higher LSN.
+func TestCatalogStore_AWriteOfAnotherTermIsNotCompared(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.write(t, "0/200")
+	inNextTerm := func(id *clustermetadatapb.ID) *clustermetadatapb.ConsensusStatus {
+		status := catalogTestStatus(id, 2, "0/900")
+		rule := status.GetCurrentPosition().GetPosition().GetDecision()
+		rule.RuleNumber = &clustermetadatapb.RuleNumber{CoordinatorTerm: rule.GetRuleNumber().GetCoordinatorTerm() + 1}
+		return status
+	}
+	st.mu.Lock()
+	st.self = func() *clustermetadatapb.ConsensusStatus { return inNextTerm(testPoolerID) }
+	st.member = inNextTerm
+	st.mu.Unlock()
 	st.readFails(t)
 }
 

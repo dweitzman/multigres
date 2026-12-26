@@ -16,6 +16,7 @@ package manager
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -57,7 +58,7 @@ import (
 //     and not durable. A transaction that rolled back, or wrote nothing,
 //     leaves it where it was.
 //   - durable is whether written has been shown to be durable
-//     (commonconsensus.CheckDurable). That function is the only definition of
+//     (commonconsensus.LeaderDurableLSN). That function is the only definition of
 //     durability used here. It works from the cohort's consensus statuses alone
 //     and is written in terms of the rule's durability policy, so a new policy
 //     needs no change in this file.
@@ -610,6 +611,15 @@ func (c *catalogStore) checkDurable(ctx context.Context, written *clustermetadat
 	if !commonconsensus.RuleNamesLeader(transition.PossiblyUndecidedRule(), self.GetId()) {
 		return mterrors.Errorf(mtrpcpb.Code_FAILED_PRECONDITION, "this pooler is not the leader under its rule %s", transition)
 	}
+	// An LSN from another term is not comparable: a takeover may have left it behind.
+	writtenIn := commonconsensus.PossiblyUndecidedRule(written.GetPosition()).GetRuleNumber()
+	if writtenIn.GetCoordinatorTerm() != transition.PossiblyUndecidedRule().GetRuleNumber().GetCoordinatorTerm() {
+		return fmt.Errorf("the last catalog write was under rule %s, from another term than %s", commonconsensus.FormatRuleNumber(writtenIn), transition)
+	}
+	target, err := pgutil.ParseLSN(written.GetLsn())
+	if err != nil {
+		return err
+	}
 
 	// Cancelling on return releases the members still being asked.
 	ctx, cancel := context.WithTimeout(ctx, c.pm.topoClient.GetRemoteOperationTimeout())
@@ -633,13 +643,16 @@ func (c *catalogStore) checkDurable(ctx context.Context, written *clustermetadat
 		}()
 	}
 
-	statuses := []*clustermetadatapb.ConsensusStatus{self}
-	err = commonconsensus.CheckDurable(written, statuses)
-	for asked := len(members); asked > 0 && err != nil; asked-- {
+	var others []*clustermetadatapb.ConsensusStatus
+	durable, err := commonconsensus.LeaderDurableLSN(self, others)
+	for asked := len(members); asked > 0 && (err != nil || durable < target); asked-- {
 		if status := <-answers; status != nil {
-			statuses = append(statuses, status)
-			err = commonconsensus.CheckDurable(written, statuses)
+			others = append(others, status)
+			durable, err = commonconsensus.LeaderDurableLSN(self, others)
 		}
+	}
+	if err == nil && durable < target {
+		err = fmt.Errorf("the cohort holds this pooler's WAL up to %s, short of the last catalog write at %s", durable, target)
 	}
 	return err
 }
