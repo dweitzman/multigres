@@ -38,9 +38,18 @@ import (
 // recruit holds everything (see proposalMayBeDecided).
 //
 // target is a position that the leader its latest rule names has reported about
-// itself. A standby's position won't do: its rule is read from replayed WAL and its
-// LSN from received WAL, so the LSN can lie beyond a rule change that the rule does
-// not show.
+// itself. Being older than a durable position does not make it durable: a takeover
+// may have left behind the last WAL of the leader it replaced. So target is judged
+// only by poolers in its own term:
+//   - A target from an earlier rule of the leader's current term is accepted. A term
+//     has one leader and one history, so its later rules extend that WAL.
+//   - A target from an earlier term is an error if its leader has moved on to a later
+//     one. If its leader has not, poolers in later terms don't count.
+//
+// A standby's position won't do, even one with the latest rule, and this function
+// cannot detect it: a position does not say which pooler reported it. A standby's
+// rule is read from replayed WAL and its LSN from received WAL, so the LSN can lie
+// beyond a rule change that the rule does not show.
 //
 // statuses must include one from that leader, read no earlier than target. Only the
 // leader knows which policy its writes must satisfy: it may have changed the rule

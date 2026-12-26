@@ -196,6 +196,20 @@ func TestCheckDurable(t *testing.T) {
 			others: statuses{promised(6, rule5, at(b, decided(rule5), "0/500")), at(c, decided(rule5), "0/500")},
 		},
 
+		{
+			// b took over without a's last WAL, and b and c have since decided rule 6 at a
+			// higher LSN. The target is older than that durable position by term and by
+			// LSN, and yet it is lost: it is on a's branch, which b's history left behind.
+			name:   "a target older than a durable position is not durable if it is on another branch",
+			target: at(a, decided(rule5), "0/500").GetCurrentPosition(),
+			leader: at(a, decided(rule5), "0/500"),
+			others: statuses{
+				promised(6, rule5, at(b, decided(makeRule(ruleNum(6, 0), atLeast(2), b, a, c)), "0/900")),
+				promised(6, rule5, at(c, decided(makeRule(ruleNum(6, 0), atLeast(2), b, a, c)), "0/900")),
+			},
+			wantErr: "WAL up to 0/500 under rule 5.0 " + oneOfTwo,
+		},
+
 		// Policies.
 		{
 			name:   "one required pooler: the leader's own copy is enough",
@@ -242,6 +256,17 @@ func TestCheckDurable(t *testing.T) {
 			leader:  at(a, decided(rule5), "0/500"),
 			others:  statuses{at(b, decided(rule5), "0/500")},
 			wantErr: "the leader of rule 3.0 reports rule 5.0, from another term or an older status",
+		},
+		{
+			// a led term 5 and now follows b. Its old position is not judged by term 6.
+			name:   "a target from an earlier term whose leader now follows another",
+			target: at(a, decided(rule5), "0/500").GetCurrentPosition(),
+			leader: at(a, decided(makeRule(ruleNum(6, 0), atLeast(2), b, a, c)), "0/900"),
+			others: statuses{
+				at(b, decided(makeRule(ruleNum(6, 0), atLeast(2), b, a, c)), "0/900"),
+				at(c, decided(makeRule(ruleNum(6, 0), atLeast(2), b, a, c)), "0/900"),
+			},
+			wantErr: "the leader of rule 5.0 reports rule 6.0, from another term or an older status",
 		},
 		{
 			name:    "a leader's status older than the target's rule",
