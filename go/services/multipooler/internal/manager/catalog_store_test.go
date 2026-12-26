@@ -204,6 +204,50 @@ func TestCatalogStore_ReadWaitsForTheCohortAfterAWrite(t *testing.T) {
 	st.idle(t)
 }
 
+// Other WAL keeps the leader ahead of its standby at all times. A read waits only
+// for the last catalog write, not for the standby to catch up.
+func TestCatalogStore_ABusyLeaderDoesNotHoldReadsBack(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/100", "0/100")
+	st.requireDurable(t, t.Context(), st.store.beginRead())
+
+	st.write(t, "0/200")
+	st.set("0/900", "0/250")
+	st.requireDurable(t, t.Context(), st.store.beginRead())
+}
+
+// The cohort's answer is about the write it was asked about. It does not show a
+// write that ended in the meantime to be durable.
+func TestCatalogStore_AnAnswerDoesNotCoverALaterWrite(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/100", "0/100")
+	asking, release := make(chan struct{}), make(chan struct{})
+	ask := st.store.memberStatus
+	st.store.memberStatus = func(ctx context.Context, id *clustermetadatapb.ID) (*clustermetadatapb.ConsensusStatus, error) {
+		status, err := ask(ctx, id)
+		select {
+		case asking <- struct{}{}:
+			<-release
+		default:
+		}
+		return status, err
+	}
+	read := make(chan error, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+		defer cancel()
+		_, err := st.store.awaitDurable(ctx, st.store.beginRead())
+		read <- err
+	}()
+
+	<-asking // a round holds the answer that 0/100 is durable
+	st.write(t, "0/200")
+	close(release)
+	err := <-read
+	require.Error(t, err)
+	assert.Equal(t, mtrpcpb.Code_UNAVAILABLE, mterrors.Code(err))
+}
+
 // With no quorum, the catalog as it stood before is still readable until
 // something tries to write.
 func TestCatalogStore_WithoutQuorumReadsLastUntilAWrite(t *testing.T) {
@@ -386,7 +430,7 @@ func TestCatalogStore_ForgetDiscardsACohortAnswerInFlight(t *testing.T) {
 
 	st.store.mu.Lock()
 	defer st.store.mu.Unlock()
-	assert.NotEqual(t, "0/500", st.store.durable.String(), "the answer from before forget was stored")
+	assert.False(t, st.store.durable, "the answer from before forget was stored")
 }
 
 // A read that began before the pooler became primary again is not finished
