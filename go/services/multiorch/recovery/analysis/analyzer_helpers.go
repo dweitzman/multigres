@@ -62,6 +62,9 @@ func freshAndInitialized(p *multiorchdatapb.PoolerHealthState, now time.Time, fr
 // it exists so callers' feasibility judgments (is a recruitment quorum
 // reachable, is this pooler admissible) agree with what an actual Recruit
 // attempt would do, instead of counting a member that would just be refused.
+//
+// TODO: known bug (leader_decisions.golden): should not count a member whose
+// postgres isn't answering. It reports a cached position, but refuses the recruit.
 func recruitable(p *multiorchdatapb.PoolerHealthState, now time.Time, freshness time.Duration) bool {
 	if !freshAndInitialized(p, now, freshness) {
 		return false

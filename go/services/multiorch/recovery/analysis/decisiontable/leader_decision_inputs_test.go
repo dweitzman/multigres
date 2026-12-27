@@ -197,6 +197,16 @@ func caseFollower(index int, id *clustermetadatapb.ID, f followerState, rule, to
 		h.Status.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_PRIMARY
 		// Each old leader led its own term, before the situations' terms 4 to 7.
 		h.ConsensusStatus.CurrentPosition.Position = &clustermetadatapb.RulePosition{Decision: m.rule(int64(3-index), 0, id)}
+	case fsPostgresDown, fsPostgresStarting:
+		// With postgres unreachable, only the cached WAL position is reported.
+		h.Status.PostgresStatus = multipoolermanagerdatapb.PostgresStatus_POSTGRES_STATUS_UNKNOWN
+		h.Status.PostgresRunning = f == fsPostgresStarting
+		h.Status.PostgresReady = false
+		h.LastPostgresReadyTime = timestamppb.New(now.Add(-longAgo))
+	case fsRewound:
+		streaming.QuorumCommitTs = nil
+		h.Status.ReplicationStatus = streaming
+		h.ConsensusStatus.RecruitBlockedUntil = &clustermetadatapb.LsnPosition{Lsn: "0/2"}
 	case fsUnconfigured:
 		h.Status.ReplicationStatus = &multipoolermanagerdatapb.StandbyReplicationStatus{}
 	default:

@@ -138,6 +138,9 @@ func describePooler(sa *snapshot.Shard, p *multiorchdatapb.PoolerHealthState) st
 		}
 		parts = append(parts, r)
 	}
+	if cs.GetRecruitBlockedUntil() != nil {
+		parts = append(parts, "hasn't caught up since a pg_rewind")
+	}
 	av := p.GetAvailabilityStatus()
 	if av.GetCohortEligibilityStatus().GetSignal() == clustermetadatapb.CohortEligibilitySignal_COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE {
 		parts = append(parts, "says it is leaving the cohort")

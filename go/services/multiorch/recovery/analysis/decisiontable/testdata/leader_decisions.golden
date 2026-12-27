@@ -431,6 +431,7 @@ leader-1    reported 0s ago; postgres not running, last answered 1h ago; last qu
 follower-1  reported 0s ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
 follower-2  reported 1h ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
 -> replace the leader [LeaderUnhealthy(postgres)]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
 
 ### one follower streams from another primary, the other hasn't reported
 shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
@@ -438,6 +439,7 @@ leader-1    reported 0s ago; postgres not running, last answered 1h ago; last qu
 follower-1  reported 0s ago; postgres is a standby; streaming from another primary, last message 0s ago, last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
 follower-2  reported 1h ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
 -> replace the leader [LeaderUnhealthy(postgres)]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
 
 ### one follower is leaving the cohort, the other hasn't reported
 shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
@@ -717,6 +719,7 @@ follower-2  reported 0s ago; postgres is a standby; configured for the leader, n
 follower-3  reported 1h ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
 follower-4  reported 1h ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
 -> replace the leader [LeaderUnhealthy(postgres)]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
 
 ### five members, postgres isn't running, three followers haven't reported
 shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2, follower-3, follower-4; any 3 of 5 must confirm writes; written 1h ago
@@ -805,6 +808,57 @@ leader-1    reported 0s ago; postgres is a primary; last quorum commit 1s ago; W
 follower-1  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago, last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided)
 follower-2  reported 0s ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
 -> fix replication on follower-2 [ReplicaNotReplicating]
+
+
+## A follower that would refuse a recruit
+
+### follower-2's postgres isn't running
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres is a primary; last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-1  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago, last quorum commit 1s ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-2  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+-> fix replication on follower-2 [ReplicaNotReplicating]
+
+### neither follower's postgres is running
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres is a primary; last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-1  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-2  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+-> replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
+
+### neither follower's postgres is answering yet
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres is a primary; last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-1  reported 0s ago; postgres running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-2  reported 0s ago; postgres running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+-> replace the leader [LeaderQuorumWritesStalled]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
+
+### neither the leader's nor follower-2's postgres is running
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres not running, last answered 1h ago; last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-1  reported 0s ago; postgres is a standby; configured for the leader, not streaming; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-2  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+-> replace the leader [LeaderUnhealthy(postgres)]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
+
+### five members, three followers' postgres isn't running
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2, follower-3, follower-4; any 3 of 5 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres is a primary; last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-1  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago, last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-2  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-3  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-4  reported 0s ago; postgres not running, last answered 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+-> replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]
+   KNOWN BUG: should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain
+
+### neither follower has caught up since a pg_rewind
+shard       rule 5.0 names leader-1 as leader over leader-1, follower-1, follower-2; any 2 of 3 must confirm writes; written 1h ago
+leader-1    reported 0s ago; postgres is a primary; last quorum commit 1h ago; WAL: rule 5.0 names leader-1 as leader (decided)
+follower-1  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago; WAL: rule 5.0 names leader-1 as leader (decided); hasn't caught up since a pg_rewind
+follower-2  reported 0s ago; postgres is a standby; streaming from the leader, last message 0s ago; WAL: rule 5.0 names leader-1 as leader (decided); hasn't caught up since a pg_rewind
+-> keep, alert [ShardStuck(no-takeover)]
 
 
 ## Cohort membership
@@ -936,14 +990,14 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
    KNOWN BUG: should replace the leader: no quorum of its followers can confirm its writes, so it can't commit
 
 
-## Decisions over all 137160 generated cases
+## Decisions over all 145116 generated cases
 # Every combination of the inputs above, so a change in any case shows up
 # here even when no case above covers it.
      12  add observer to the cohort [PoolerNotInCohort]
-     20  demote follower-1 [StaleLeader]
-     80  demote follower-1 [StaleLeader]; keep, alert [LeaderHealthUnknown]
-      6  demote follower-1 [StaleLeader]; keep, alert [LeaderPromotionInProgress]
-     10  demote follower-1 [StaleLeader]; keep, alert [ShardAtRisk]
+     60  demote follower-1 [StaleLeader]
+    240  demote follower-1 [StaleLeader]; keep, alert [LeaderHealthUnknown]
+     24  demote follower-1 [StaleLeader]; keep, alert [LeaderPromotionInProgress]
+     60  demote follower-1 [StaleLeader]; keep, alert [ShardAtRisk]
     111  demote follower-2 [StaleLeader]
      20  demote follower-2 [StaleLeader]; demote follower-1 [StaleLeader]
      80  demote follower-2 [StaleLeader]; demote follower-1 [StaleLeader]; keep, alert [LeaderHealthUnknown]
@@ -955,21 +1009,21 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
      42  demote follower-2 [StaleLeader]; keep, alert [LeaderPromotionInProgress]
     113  demote follower-2 [StaleLeader]; keep, alert [ShardAtRisk]
       2  demote follower-2 [StaleLeader]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
-     87  fix replication on follower-1 [ReplicaNotReplicating]
+     88  fix replication on follower-1 [ReplicaNotReplicating]
       2  fix replication on follower-1 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
-     89  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
+     90  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
       2  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
-    180  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
+    181  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
       3  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; add observer to the cohort [PoolerNotInCohort]
      24  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]
      43  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]
       1  fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; add observer to the cohort [PoolerNotInCohort]
-    221  fix replication on follower-1 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
+    224  fix replication on follower-1 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
       4  fix replication on follower-1 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; add observer to the cohort [PoolerNotInCohort]
      24  fix replication on follower-1 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]
-    122  fix replication on follower-2 [ReplicaNotReplicating]
+    127  fix replication on follower-2 [ReplicaNotReplicating]
       4  fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
-    210  fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
+    211  fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
       5  fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; add observer to the cohort [PoolerNotInCohort]
      74  fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]
       1  fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; add observer to the cohort [PoolerNotInCohort]
@@ -981,17 +1035,18 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
       4  fix replication on follower-4 [ReplicaNotReplicating]
       6  fix replication on follower-4 [ReplicaNotReplicating]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
    4200  initialize the shard [ShardNeedsInitialization]
-   5940  keep
-  15466  keep, alert [LeaderHealthUnknown]
-   1728  keep, alert [LeaderPromotionInProgress]
+   6257  keep
+  16630  keep, alert [LeaderHealthUnknown]
+   1908  keep, alert [LeaderPromotionInProgress]
    3458  keep, alert [NoHealthyCohortMembers]
-   8918  keep, alert [ShardAtRisk]
+   9544  keep, alert [ShardAtRisk]
       8  keep, alert [ShardAtRisk]; add observer to the cohort [PoolerNotInCohort]
-  20308  keep, alert [ShardStuck(no-takeover)]
+  22150  keep, alert [ShardStuck(no-takeover)]
      43  keep, alert [ShardStuck(no-takeover)]; add observer to the cohort [PoolerNotInCohort]
+    148  keep, alert [ShardStuck(no-takeover)]; demote follower-1 [StaleLeader]
      58  keep, alert [ShardStuck(no-takeover)]; demote follower-2 [StaleLeader]
       8  keep, alert [ShardStuck(no-takeover)]; demote follower-2 [StaleLeader]; fix replication on follower-1 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]
-    392  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]
+    435  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]
      27  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
     233  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
      16  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
@@ -999,39 +1054,40 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
       4  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
       4  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]
       4  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]
-      8  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]
+     16  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]
     116  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]
       8  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; add observer to the cohort [PoolerNotInCohort]
     165  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]
      11  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; add observer to the cohort [PoolerNotInCohort]
-    124  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]
+    140  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]
       8  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-1 [ReplicaNotReplicating]; remove follower-1 from the cohort [CohortMemberIneligible(ineligible)]; add observer to the cohort [PoolerNotInCohort]
-      8  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-2 [ReplicaNotReplicating]
+     16  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-2 [ReplicaNotReplicating]
      12  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
      12  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]
     278  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]
      19  keep, alert [ShardStuck(no-takeover)]; fix replication on follower-2 [ReplicaNotReplicating]; remove follower-2 from the cohort [CohortMemberIneligible(ineligible)]; add observer to the cohort [PoolerNotInCohort]
       2  keep, alert [ShardStuck(no-takeover)]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
-  34837  keep, alert [ShardStuck(unconfirmed)]
-     40  keep, alert [ShardStuck(unconfirmed)]; demote follower-1 [StaleLeader]
+  35893  keep, alert [ShardStuck(unconfirmed)]
+    120  keep, alert [ShardStuck(unconfirmed)]; demote follower-1 [StaleLeader]
     428  keep, alert [ShardStuck(unconfirmed)]; demote follower-2 [StaleLeader]
      40  keep, alert [ShardStuck(unconfirmed)]; demote follower-2 [StaleLeader]; demote follower-1 [StaleLeader]
-     24  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
-     13  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-2 [ReplicaNotReplicating]
+     26  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
+     15  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-2 [ReplicaNotReplicating]
      11  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-2 [ReplicaNotReplicating]; keep, alert [ShardAtRisk]
-     11  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; keep, alert [ShardAtRisk]
+     13  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; keep, alert [ShardAtRisk]
      11  reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; reconnect follower-2 to the leader [ReplicaRecruitAbandoned]
       2  reconnect follower-2 to the leader [ReplicaRecruitAbandoned]
-   2394  replace the leader [LeaderQuorumWritesStalled]
+   2513  replace the leader [LeaderQuorumWritesStalled]
      59  replace the leader [LeaderQuorumWritesStalled]; add observer to the cohort [PoolerNotInCohort]
-     12  replace the leader [LeaderQuorumWritesStalled]; demote follower-1 [StaleLeader]; fix replication on follower-2 [ReplicaNotReplicating]
+     20  replace the leader [LeaderQuorumWritesStalled]; demote follower-1 [StaleLeader]
+     24  replace the leader [LeaderQuorumWritesStalled]; demote follower-1 [StaleLeader]; fix replication on follower-2 [ReplicaNotReplicating]
      60  replace the leader [LeaderQuorumWritesStalled]; demote follower-2 [StaleLeader]
      12  replace the leader [LeaderQuorumWritesStalled]; demote follower-2 [StaleLeader]; demote follower-1 [StaleLeader]
      22  replace the leader [LeaderQuorumWritesStalled]; demote follower-2 [StaleLeader]; fix replication on follower-1 [ReplicaNotReplicating]
       5  replace the leader [LeaderQuorumWritesStalled]; demote follower-2 [StaleLeader]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
-    387  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]
+    458  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]
      25  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
-    427  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
+    473  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
      25  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
       4  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]
       2  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]
@@ -1042,7 +1098,7 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
       2  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
       2  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]
       2  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
-    551  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-2 [ReplicaNotReplicating]
+    593  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-2 [ReplicaNotReplicating]
      31  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
       8  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]
       4  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]
@@ -1057,27 +1113,28 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
      10  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-3 [ReplicaNotReplicating]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]
       4  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-4 [ReplicaNotReplicating]
      14  replace the leader [LeaderQuorumWritesStalled]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
-     33  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
+     43  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]
       3  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; add observer to the cohort [PoolerNotInCohort]
-     27  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-2 [ReplicaNotReplicating]
+     32  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-2 [ReplicaNotReplicating]
       2  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
      16  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; reconnect follower-2 to the leader [ReplicaRecruitAbandoned]
       1  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-1 to the leader [ReplicaRecruitAbandoned]; reconnect follower-2 to the leader [ReplicaRecruitAbandoned]; add observer to the cohort [PoolerNotInCohort]
      13  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-2 to the leader [ReplicaRecruitAbandoned]
       8  replace the leader [LeaderQuorumWritesStalled]; reconnect follower-2 to the leader [ReplicaRecruitAbandoned]; fix replication on follower-1 [ReplicaNotReplicating]
-  16052  replace the leader [LeaderUnhealthy(postgres)]
-     60  replace the leader [LeaderUnhealthy(postgres)]; demote follower-1 [StaleLeader]
+  17441  replace the leader [LeaderUnhealthy(postgres)]
+    220  replace the leader [LeaderUnhealthy(postgres)]; demote follower-1 [StaleLeader]
     383  replace the leader [LeaderUnhealthy(postgres)]; demote follower-2 [StaleLeader]
      60  replace the leader [LeaderUnhealthy(postgres)]; demote follower-2 [StaleLeader]; demote follower-1 [StaleLeader]
-   1180  replace the leader [LeaderUnhealthy(standby)]
+   1282  replace the leader [LeaderUnhealthy(standby)]
      82  replace the leader [LeaderUnhealthy(standby)]; add observer to the cohort [PoolerNotInCohort]
-     12  replace the leader [LeaderUnhealthy(standby)]; demote follower-1 [StaleLeader]; fix replication on follower-2 [ReplicaNotReplicating]
+     20  replace the leader [LeaderUnhealthy(standby)]; demote follower-1 [StaleLeader]
+     24  replace the leader [LeaderUnhealthy(standby)]; demote follower-1 [StaleLeader]; fix replication on follower-2 [ReplicaNotReplicating]
      52  replace the leader [LeaderUnhealthy(standby)]; demote follower-2 [StaleLeader]
      12  replace the leader [LeaderUnhealthy(standby)]; demote follower-2 [StaleLeader]; demote follower-1 [StaleLeader]
      24  replace the leader [LeaderUnhealthy(standby)]; demote follower-2 [StaleLeader]; fix replication on follower-1 [ReplicaNotReplicating]
-    420  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]
+    494  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]
      30  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
-    432  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
+    480  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]
      30  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
       4  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]
       2  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]
@@ -1088,7 +1145,7 @@ follower-2  reported 0s ago; postgres is a standby; streaming from another prima
       2  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
       2  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; remove follower-3 from the cohort [CohortMemberIneligible(ineligible)]
       2  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-1 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]; remove follower-4 from the cohort [CohortMemberIneligible(ineligible)]
-    610  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-2 [ReplicaNotReplicating]
+    662  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-2 [ReplicaNotReplicating]
      42  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-2 [ReplicaNotReplicating]; add observer to the cohort [PoolerNotInCohort]
       8  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]
       4  replace the leader [LeaderUnhealthy(standby)]; fix replication on follower-2 [ReplicaNotReplicating]; fix replication on follower-3 [ReplicaNotReplicating]; fix replication on follower-4 [ReplicaNotReplicating]

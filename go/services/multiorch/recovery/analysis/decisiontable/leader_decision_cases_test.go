@@ -95,11 +95,17 @@ const (
 	fsOldLeader
 	// A standby with no primary configured.
 	fsUnconfigured
+	// Its pooler reports, with the last WAL position it read, but its postgres isn't running.
+	fsPostgresDown
+	// As fsPostgresDown, with postgres running but not answering yet, as in crash recovery.
+	fsPostgresStarting
+	// Streaming from the leader, but not yet caught up to where it was before a pg_rewind.
+	fsRewound
 )
 
 var allFollowerStates = []followerState{
 	fsStreaming, fsStaleKeepalive, fsNotStreaming, fsOtherPrimary, fsIneligible, fsNotSeen,
-	fsRecruited, fsOldLeader, fsUnconfigured,
+	fsRecruited, fsOldLeader, fsUnconfigured, fsPostgresDown, fsPostgresStarting, fsRewound,
 }
 
 // stepDown is how the leader asks to be replaced.
