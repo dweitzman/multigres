@@ -141,9 +141,10 @@ func (c *Coordinator) runFailover(ctx context.Context, cohort []*multiorchdatapb
 			return buildProposal(r, health)
 		})
 	}
-	checkProposalPossible := func(rev *clustermetadatapb.TermRevocation, statuses []*clustermetadatapb.ConsensusStatus) error {
-		// Before recruiting, only the cohort snapshot is known.
-		return commonconsensus.CheckProposalPossible(rev, statuses, func(r commonconsensus.RecruitmentResult) (*consensusdatapb.CoordinatorProposal, error) {
+	checkProposalPossible := func(rev *clustermetadatapb.TermRevocation, _ []*clustermetadatapb.ConsensusStatus) error {
+		// Before recruiting, only the cohort snapshot is known. Count the poolers
+		// that should accept, though all are sent the recruit.
+		return commonconsensus.CheckProposalPossible(rev, consensusStatusesOf(recruitableOf(cohort)), func(r commonconsensus.RecruitmentResult) (*consensusdatapb.CoordinatorProposal, error) {
 			return buildProposal(r, healthByID)
 		})
 	}

@@ -54,7 +54,7 @@ func TestCohortMismatchAnalyzer_Analyze(t *testing.T) {
 			LastSeen:           timestamppb.Now(),
 			AvailabilityStatus: av,
 			Status: &multipoolermanagerdatapb.Status{
-				IsInitialized: true,
+				IsInitialized: true, PostgresRunning: true, PostgresReady: true,
 				ReplicationStatus: &multipoolermanagerdatapb.StandbyReplicationStatus{
 					PrimaryConnInfo:   &multipoolermanagerdatapb.PrimaryConnInfo{Host: "primary.example.com"},
 					WalReceiverStatus: "streaming",

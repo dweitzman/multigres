@@ -22,6 +22,7 @@ import (
 	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	multiorchdatapb "github.com/multigres/multigres/go/pb/multiorchdata"
+	"github.com/multigres/multigres/go/services/multiorch/consensus"
 	"github.com/multigres/multigres/go/services/multiorch/internal/snapshot"
 	"github.com/multigres/multigres/go/services/multiorch/recovery/types"
 )
@@ -248,7 +249,7 @@ func (a *CohortMismatchAnalyzer) isAdditionCandidate(sa *snapshot.Shard, pa *mul
 	if commonconsensus.SelfConsensusRole(pa.GetConsensusStatus()) == commonconsensus.ConsensusRoleLeader {
 		return false
 	}
-	if !recruitable(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness) {
+	if !consensus.Recruitable(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness) {
 		return false
 	}
 	// Replication must be configured and not stopped — otherwise the standby

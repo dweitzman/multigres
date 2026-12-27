@@ -69,7 +69,6 @@ var (
 	bugNoQuorumCanConfirm    = newKnownBug("should replace the leader: no quorum of its followers can confirm its writes, so it can't commit")
 	bugRevokedByFollowers    = newKnownBug("should replace the leader: a revocation set of followers has revoked its term")
 	bugFutileFailover        = newKnownBug("should alert ShardStuck, not fail over: any replacement still needs the member that's gone")
-	bugCountsStoppedPostgres = newKnownBug("should alert ShardStuck, not fail over: a member whose postgres isn't answering refuses the recruit, and too few others remain")
 	bugStuckFromTooLittle    = newKnownBug("should alert LeaderHealthUnknown, not ShardStuck: too few followers report a problem to prove the shard is stuck")
 )
 
@@ -240,8 +239,8 @@ func decisionSections() []decisionSection {
 			tc("both followers accepted a recruit for a new term that named no leader", followers(fsRecruited, fsRecruited)),
 		}},
 		{"Postgres isn't running: can a follower take over?", []tableCase{
-			tc("one follower reporting, the other hasn't reported in 1h", pg(pgDown), followers(fsStreaming, fsNotSeen)).withBug(bugCountsStoppedPostgres),
-			tc("one follower streams from another primary, the other hasn't reported", pg(pgDown), followers(fsOtherPrimary, fsNotSeen)).withBug(bugCountsStoppedPostgres),
+			tc("one follower reporting, the other hasn't reported in 1h", pg(pgDown), followers(fsStreaming, fsNotSeen)),
+			tc("one follower streams from another primary, the other hasn't reported", pg(pgDown), followers(fsOtherPrimary, fsNotSeen)),
 			tc("one follower is leaving the cohort, the other hasn't reported", pg(pgDown), followers(fsIneligible, fsNotSeen)),
 			tc("neither follower has reported in 1h", pg(pgDown), followers(fsNotSeen, fsNotSeen)),
 			tc("both followers accepted a recruit for a new term that named no leader", pg(pgDown), followers(fsRecruited, fsRecruited)),
@@ -306,7 +305,7 @@ func decisionSections() []decisionSection {
 			tc("five members, two followers haven't reported", withPolicy(policyAny3of5),
 				followers(fsStreaming, fsStreaming, fsNotSeen, fsNotSeen)),
 			tc("five members, postgres isn't running, two followers haven't reported", withPolicy(policyAny3of5), pg(pgDown),
-				followers(fsStreaming, fsStreaming, fsNotSeen, fsNotSeen)).withBug(bugCountsStoppedPostgres),
+				followers(fsStreaming, fsStreaming, fsNotSeen, fsNotSeen)),
 			tc("five members, postgres isn't running, three followers haven't reported", withPolicy(policyAny3of5), pg(pgDown),
 				followers(fsStreaming, fsNotSeen, fsNotSeen, fsNotSeen)),
 		}},
@@ -329,11 +328,11 @@ func decisionSections() []decisionSection {
 		}},
 		{"A follower that would refuse a recruit", []tableCase{
 			tc("follower-2's postgres isn't running", followers(fsStreaming, fsPostgresDown)),
-			tc("neither follower's postgres is running", followers(fsPostgresDown, fsPostgresDown)).withBug(bugCountsStoppedPostgres),
-			tc("neither follower's postgres is answering yet", followers(fsPostgresStarting, fsPostgresStarting)).withBug(bugCountsStoppedPostgres),
-			tc("neither the leader's nor follower-2's postgres is running", pg(pgDown), followers(fsStreaming, fsPostgresDown)).withBug(bugCountsStoppedPostgres),
+			tc("neither follower's postgres is running", followers(fsPostgresDown, fsPostgresDown)),
+			tc("neither follower's postgres is answering yet", followers(fsPostgresStarting, fsPostgresStarting)),
+			tc("neither the leader's nor follower-2's postgres is running", pg(pgDown), followers(fsStreaming, fsPostgresDown)),
 			tc("five members, three followers' postgres isn't running", withPolicy(policyAny3of5),
-				followers(fsStreaming, fsPostgresDown, fsPostgresDown, fsPostgresDown)).withBug(bugCountsStoppedPostgres),
+				followers(fsStreaming, fsPostgresDown, fsPostgresDown, fsPostgresDown)),
 			tc("neither follower has caught up since a pg_rewind", followers(fsRewound, fsRewound)),
 		}},
 		{"Cohort membership", []tableCase{

@@ -323,7 +323,7 @@ func (a *LeaderNeedsReplacementAnalyzer) atRiskProblemIfDegraded(sa *snapshot.Sh
 // readable wrapper over CheckSufficientRecruitment's error return.
 //
 // TODO: this approximates the coordinator's pre-vote check (CheckProposalPossible)
-// using the intended rule and recruitable(); share one check anchored on the
+// using the intended rule and consensus.Recruitable(); share one check anchored on the
 // recorded rule.
 func recruitmentFeasible(policy commonconsensus.DurabilityPolicy, cohort, reachable []*clustermetadatapb.ID) bool {
 	return commonconsensus.CheckSufficientRecruitment(policy, cohort, reachable) == nil
@@ -793,7 +793,7 @@ func freshInitializedCohort(sa *snapshot.Shard, cohort []*clustermetadatapb.ID, 
 // ShardAtRisk check.
 func recruitableCohort(sa *snapshot.Shard, cohort []*clustermetadatapb.ID, exclude *clustermetadatapb.ID) []*clustermetadatapb.ID {
 	return cohortSatisfying(sa, cohort, exclude, func(pa *multiorchdatapb.PoolerHealthState) bool {
-		return recruitable(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
+		return consensus.Recruitable(pa, sa.Now, sa.AvailabilityPolicy.ObservationFreshness)
 	})
 }
 
@@ -803,7 +803,7 @@ func recruitableCohort(sa *snapshot.Shard, cohort []*clustermetadatapb.ID, exclu
 // convict the leader (see emitFailover, which reports NoHealthyCohortMembers then).
 // This asks freshness/initialization, not recruitability — a draining or
 // recruit-blocked pooler's report is still real, trustworthy evidence; it just
-// can't win a Recruit round (see freshAndInitialized vs recruitable).
+// can't win a Recruit round (see freshAndInitialized vs consensus.Recruitable).
 //
 // This is exactly freshInitializedCohort being non-empty: the leader is itself a
 // cohort member (the rule's CohortMembers includes it, which is why emitFailover

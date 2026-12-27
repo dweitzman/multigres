@@ -234,8 +234,8 @@ func TestAttemptRecovery_RefreshRefutesAStaleLeaderGuessWithTheRealAnalyzer(t *t
 	seed(leaderID, &multipoolermanagerdatapb.Status{
 		PoolerType: clustermetadatapb.PoolerType_PRIMARY, IsInitialized: true, PostgresRunning: true, PostgresReady: false,
 	}, timestamppb.New(time.Now().Add(-time.Hour)))
-	seed(follower1ID, &multipoolermanagerdatapb.Status{IsInitialized: true}, nil)
-	seed(follower2ID, &multipoolermanagerdatapb.Status{IsInitialized: true}, nil)
+	seed(follower1ID, &multipoolermanagerdatapb.Status{IsInitialized: true, PostgresRunning: true, PostgresReady: true}, nil)
+	seed(follower2ID, &multipoolermanagerdatapb.Status{IsInitialized: true, PostgresRunning: true, PostgresReady: true}, nil)
 
 	problems := detectProblems(t, engine)
 	require.Len(t, problems, 1, "the stale cache must make the leader look unhealthy")

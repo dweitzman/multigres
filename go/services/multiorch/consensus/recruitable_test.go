@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package analysis
+package consensus
 
 import (
 	"testing"
@@ -35,7 +35,7 @@ func TestRecruitable(t *testing.T) {
 		return &multiorchdatapb.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{Id: id},
 			LastSeen:    timestamppb.New(now),
-			Status:      &multipoolermanagerdatapb.Status{IsInitialized: true},
+			Status:      &multipoolermanagerdatapb.Status{IsInitialized: true, PostgresRunning: true, PostgresReady: true},
 			ConsensusStatus: &clustermetadatapb.ConsensusStatus{
 				Id:              id,
 				CurrentPosition: &clustermetadatapb.PoolerPosition{Lsn: "0/1"},
@@ -45,21 +45,21 @@ func TestRecruitable(t *testing.T) {
 
 	t.Run("fresh, initialized, eligible, positioned, not blocked", func(t *testing.T) {
 		p := base()
-		assert.True(t, recruitable(p, now, freshness))
+		assert.True(t, Recruitable(p, now, freshness))
 	})
 
 	t.Run("stale observation", func(t *testing.T) {
 		h := base()
 		h.LastSeen = timestamppb.New(now.Add(-time.Hour))
 		p := h
-		assert.False(t, recruitable(p, now, freshness))
+		assert.False(t, Recruitable(p, now, freshness))
 	})
 
 	t.Run("not initialized", func(t *testing.T) {
 		h := base()
 		h.Status.IsInitialized = false
 		p := h
-		assert.False(t, recruitable(p, now, freshness))
+		assert.False(t, Recruitable(p, now, freshness))
 	})
 
 	t.Run("self-declared cohort-ineligible", func(t *testing.T) {
@@ -70,7 +70,7 @@ func TestRecruitable(t *testing.T) {
 			},
 		}
 		p := h
-		assert.False(t, recruitable(p, now, freshness))
+		assert.False(t, Recruitable(p, now, freshness))
 	})
 
 	t.Run("no cached position", func(t *testing.T) {
@@ -82,13 +82,25 @@ func TestRecruitable(t *testing.T) {
 		h := base()
 		h.ConsensusStatus.CurrentPosition = nil
 		p := h
-		assert.False(t, recruitable(p, now, freshness))
+		assert.False(t, Recruitable(p, now, freshness))
+	})
+
+	t.Run("postgres not running, with a cached position", func(t *testing.T) {
+		h := base()
+		h.Status.PostgresRunning, h.Status.PostgresReady = false, false
+		assert.False(t, Recruitable(h, now, freshness))
+	})
+
+	t.Run("postgres running but not answering, with a cached position", func(t *testing.T) {
+		h := base()
+		h.Status.PostgresReady = false
+		assert.False(t, Recruitable(h, now, freshness))
 	})
 
 	t.Run("outstanding RecruitBlockedUntil", func(t *testing.T) {
 		h := base()
 		h.ConsensusStatus.RecruitBlockedUntil = &clustermetadatapb.LsnPosition{Lsn: "0/5"}
 		p := h
-		assert.False(t, recruitable(p, now, freshness))
+		assert.False(t, Recruitable(p, now, freshness))
 	})
 }

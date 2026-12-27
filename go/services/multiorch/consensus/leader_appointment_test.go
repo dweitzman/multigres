@@ -79,6 +79,7 @@ func createMockNode(fakeClient *rpcclient.FakeClient, name string, term int64, w
 		Status: &multipoolermanagerdatapb.Status{
 			IsInitialized:   term > 0,
 			PostgresRunning: healthy,
+			PostgresReady:   healthy,
 		},
 	}
 	if healthy {
@@ -692,15 +693,18 @@ func TestAppointLeader_TiebreaksByPostgresReadiness(t *testing.T) {
 		{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "ready"},
 		{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "starting"},
 	}
-	// AT_LEAST_3 forces tryBuildProposal to wait for all three Recruit responses
-	// before forming a proposal, so the tie between "ready" and "starting" is
-	// always observed — the outcome cannot depend on which Recruit completes first.
+	// "primary" is counted on when the failover starts, but its Recruit never
+	// answers, so the proposal always waits for both tied standbys.
 	outgoingRule := &clustermetadatapb.ShardRule{
 		RuleNumber:       &clustermetadatapb.RuleNumber{CoordinatorTerm: 5},
 		LeaderId:         cohortIDs[0],
 		CohortMembers:    cohortIDs,
-		DurabilityPolicy: topoclient.AtLeastN(3),
+		DurabilityPolicy: topoclient.AtLeastN(2),
 	}
+
+	primaryAnswers := make(chan struct{})
+	t.Cleanup(func() { close(primaryAnswers) })
+	fakeClient.RecruitGates[topoclient.ComponentIDString(cohortIDs[0])] = primaryAnswers
 
 	// "primary" has the lower LSN; "ready" and "starting" are tied at the higher
 	// position — the common outcome after sync-replicated writes.
@@ -722,9 +726,8 @@ func TestAppointLeader_TiebreaksByPostgresReadiness(t *testing.T) {
 		// postgresReadyLess reads Status.PostgresReady from the cohort health
 		// snapshot (not the Recruit response) — this is the health stream
 		// value that multiorch's applySnapshot cached before the election.
-		// "starting" is left at its zero value (false, i.e. not ready).
-		if id.Name == "ready" {
-			mp.Status.PostgresReady = true
+		if id.Name == "starting" {
+			mp.Status.PostgresReady = false
 		}
 		key := topoclient.ComponentIDString(id)
 		fakeClient.RecruitResponses[key] = &consensusdatapb.RecruitResponse{

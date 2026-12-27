@@ -55,13 +55,13 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 	// no replication status, so it counts as reachable/initialized (for recruitment
 	// feasibility) but is NOT streaming from the leader (does not vouch) until
 	// connectReplica gives it a live stream. It carries a minimal cached
-	// position (recruitable requires one) but no rule, so it doesn't
+	// position (consensus.Recruitable requires one) but no rule, so it doesn't
 	// independently vouch for the leader either.
 	freshFollower := func(id *clustermetadatapb.ID, now time.Time) *multiorchdatapb.PoolerHealthState {
 		return &multiorchdatapb.PoolerHealthState{
 			Multipooler: &clustermetadatapb.Multipooler{Id: id, ShardRef: shardRef},
 			LastSeen:    timestamppb.New(now),
-			Status:      &multipoolermanagerdatapb.Status{IsInitialized: true},
+			Status:      &multipoolermanagerdatapb.Status{IsInitialized: true, PostgresRunning: true, PostgresReady: true},
 			ConsensusStatus: &clustermetadatapb.ConsensusStatus{
 				Id:              id,
 				CurrentPosition: &clustermetadatapb.PoolerPosition{Lsn: "0/1"},
@@ -237,7 +237,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 				Multipooler: &clustermetadatapb.Multipooler{Id: id, ShardRef: shardRef},
 				LastSeen:    timestamppb.New(sa.Now),
 				Status: &multipoolermanagerdatapb.Status{
-					IsInitialized: true,
+					IsInitialized: true, PostgresRunning: true, PostgresReady: true,
 					ReplicationStatus: &multipoolermanagerdatapb.StandbyReplicationStatus{
 						PrimaryConnInfo:    &multipoolermanagerdatapb.PrimaryConnInfo{Host: "leader-host", Port: 5432},
 						LastReceiveLsn:     "0/1",
@@ -338,7 +338,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 				},
 			},
 			Status: &multipoolermanagerdatapb.Status{
-				IsInitialized: true,
+				IsInitialized: true, PostgresRunning: true, PostgresReady: true,
 				ReplicationStatus: &multipoolermanagerdatapb.StandbyReplicationStatus{
 					PrimaryConnInfo:   &multipoolermanagerdatapb.PrimaryConnInfo{Host: connHost, Port: connPort},
 					WalReceiverStatus: "", // not streaming
@@ -441,7 +441,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 					},
 				},
 				Status: &multipoolermanagerdatapb.Status{
-					IsInitialized: true,
+					IsInitialized: true, PostgresRunning: true, PostgresReady: true,
 					ReplicationStatus: &multipoolermanagerdatapb.StandbyReplicationStatus{
 						PrimaryConnInfo:   &multipoolermanagerdatapb.PrimaryConnInfo{Host: "leader-host", Port: 5432},
 						WalReceiverStatus: "", // not streaming
@@ -942,7 +942,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 				Multipooler: &clustermetadatapb.Multipooler{Id: follower1ID, ShardRef: shardRef},
 				LastSeen:    timestamppb.New(sa.Now),
 				Status: &multipoolermanagerdatapb.Status{
-					IsInitialized: true,
+					IsInitialized: true, PostgresRunning: true, PostgresReady: true,
 					ReplicationStatus: &multipoolermanagerdatapb.StandbyReplicationStatus{
 						PrimaryConnInfo:    &multipoolermanagerdatapb.PrimaryConnInfo{Host: "leader-host", Port: 5432},
 						LastReceiveLsn:     "0/1",
@@ -974,7 +974,7 @@ func TestLeaderNeedsReplacementAnalyzer_Analyze(t *testing.T) {
 				Multipooler: &clustermetadatapb.Multipooler{Id: follower1ID, ShardRef: shardRef},
 				LastSeen:    timestamppb.New(sa.Now),
 				Status: &multipoolermanagerdatapb.Status{
-					IsInitialized: true,
+					IsInitialized: true, PostgresRunning: true, PostgresReady: true,
 					ReplicationStatus: &multipoolermanagerdatapb.StandbyReplicationStatus{
 						PrimaryConnInfo:    &multipoolermanagerdatapb.PrimaryConnInfo{Host: "leader-host", Port: 5432},
 						LastReceiveLsn:     "0/1",
