@@ -17,6 +17,7 @@ package multiorch
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ import (
 //
 // The old leader's cell fails while its standby in the same cell holds WAL no other
 // cell has. The other cells elect a leader without it, and then it returns. The
-// second case is the same without the extra WAL.
+// last case is the same without the extra WAL.
 func TestDivergedStandbyDoesNotAcknowledgeWrites(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping end-to-end test in short mode")
@@ -42,11 +43,14 @@ func TestDivergedStandbyDoesNotAcknowledgeWrites(t *testing.T) {
 	if utils.ShouldSkipRealPostgres() {
 		t.Skip("skipping end-to-end test (no postgres binaries)")
 	}
-	t.Run("diverged", func(t *testing.T) { testStandbyReturnsAfterMissedFailover(t, true) })
-	t.Run("not diverged", func(t *testing.T) { testStandbyReturnsAfterMissedFailover(t, false) })
+	t.Run("diverged", func(t *testing.T) { testStandbyReturnsAfterMissedFailover(t, 6_000_000) })
+	t.Run("diverged into a later segment", func(t *testing.T) { testStandbyReturnsAfterMissedFailover(t, 24_000_000) })
+	t.Run("diverged by several segments", func(t *testing.T) { testStandbyReturnsAfterMissedFailover(t, 72_000_000) })
+	t.Run("not diverged", func(t *testing.T) { testStandbyReturnsAfterMissedFailover(t, 0) })
 }
 
-func testStandbyReturnsAfterMissedFailover(t *testing.T, diverged bool) {
+func testStandbyReturnsAfterMissedFailover(t *testing.T, extraWALBytes int) {
+	diverged := extraWALBytes > 0
 	setup, cleanup := shardsetup.NewIsolated(t,
 		shardsetup.WithPoolerCells("cell-1", "cell-1", "cell-2", "cell-2", "cell-3", "cell-3"),
 		shardsetup.WithMultiorchCount(1),
@@ -98,7 +102,8 @@ func testStandbyReturnsAfterMissedFailover(t *testing.T, diverged bool) {
 		for _, name := range otherCells {
 			resume[name] = setup.StopPostgres(t, name, "fast")
 		}
-		_, err = oldDB.Exec("SET synchronous_commit = local; SELECT pg_logical_emit_message(false, 'extra', repeat('x', 6000000)); CREATE TABLE extra ()")
+		_, err = oldDB.Exec(fmt.Sprintf(
+			"SET synchronous_commit = local; SELECT pg_logical_emit_message(false, 'extra', repeat('x', %d)); CREATE TABLE extra ()", extraWALBytes))
 		require.NoError(t, err)
 		require.NoError(t, oldDB.QueryRow("SELECT pg_current_wal_flush_lsn()::text").Scan(&extraEnd))
 		staleDB := connect(stale)
@@ -192,7 +197,11 @@ func testStandbyReturnsAfterMissedFailover(t *testing.T, diverged bool) {
 	}
 	t.Logf("commit returned after %s: err=%v, leader's WAL ends at %s, abandoned WAL ends at %s",
 		time.Since(start).Round(time.Millisecond), got.err, got.lsn, extraEnd)
-	require.NoError(t, got.err)
+	if got.err != nil {
+		// The client was not told that the write committed, so it may be lost.
+		require.True(t, diverged, "the commit should succeed when the standby has not diverged")
+		return
+	}
 
 	// The leader's cell fails at once. One cell lost is what the policy tolerates.
 	for _, name := range names {

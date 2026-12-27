@@ -632,6 +632,8 @@ func expectLeaderPromoteMocksWithUnlogged(m *mock.QueryService, unloggedTables [
 	// resetRestoreCommand: clear restore_command + reload
 	m.AddQueryPatternOnce("ALTER SYSTEM RESET restore_command", mock.MakeQueryResult(nil, nil))
 	expectReloadConfig(m)
+	// leaveForkWALSegment
+	m.AddQueryPatternOnce("SELECT pg_switch_wal", mock.MakeQueryResult(nil, nil))
 	// dropUnloggedTablesAfterPromotion: list unlogged tables to inspect.
 	rows := make([][]any, len(unloggedTables))
 	for i, tbl := range unloggedTables {

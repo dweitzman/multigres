@@ -597,7 +597,10 @@ func (pm *MultipoolerManager) promoteLocked(ctx context.Context, req *consensusd
 			return slotsErr
 		}
 
-		return pm.promoteStandbyToPrimary(hookCtx, state, proposal.GetProposedTransition())
+		if err := pm.promoteStandbyToPrimary(hookCtx, state, proposal.GetProposedTransition()); err != nil {
+			return err
+		}
+		return pm.leaveForkWALSegment(hookCtx)
 	}
 
 	// The hook above clears resignation optimistically before promotion is

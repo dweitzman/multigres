@@ -1815,6 +1815,16 @@ func (pm *MultipoolerManager) promoteStandbyToPrimary(ctx context.Context, state
 	return nil
 }
 
+// leaveForkWALSegment starts a new WAL segment, so that a diverged standby's flushed LSN
+// cannot acknowledge our commits: it is either below them, or in a later segment than the
+// fork, where Postgres refuses the connection.
+func (pm *MultipoolerManager) leaveForkWALSegment(ctx context.Context) error {
+	if err := pm.adminExec(ctx, "SELECT pg_switch_wal()"); err != nil {
+		return mterrors.Wrap(err, "failed to switch WAL segment after promotion")
+	}
+	return nil
+}
+
 // dropUnloggedTablesAfterPromotion best-effort drops user-created unlogged tables
 // on the freshly promoted primary.
 //
