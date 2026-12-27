@@ -67,6 +67,7 @@ type SetupConfig struct {
 	TableGroup                      string
 	Shard                           string
 	CellName                        string
+	PoolerCells                     []string         // Cell of each multipooler, in order (empty = all in CellName)
 	DurabilityPolicy                string           // Durability policy (e.g., "AT_LEAST_2")
 	SkipInitialization              bool             // Start processes but don't initialize postgres (for bootstrap tests)
 	DeferMultipoolerStart           bool             // Start pgctld only; test starts multipooler itself
@@ -129,6 +130,16 @@ func WithDatabase(db string) SetupOption {
 func WithCellName(cell string) SetupOption {
 	return func(c *SetupConfig) {
 		c.CellName = cell
+	}
+}
+
+// WithPoolerCells creates one multipooler per entry, in that cell. Multiorch and
+// multigateway run in the first cell.
+func WithPoolerCells(cells ...string) SetupOption {
+	return func(c *SetupConfig) {
+		c.MultipoolerCount = len(cells)
+		c.CellName = cells[0]
+		c.PoolerCells = cells
 	}
 }
 
@@ -491,6 +502,13 @@ func New(t *testing.T, opts ...SetupOption) *ShardSetup {
 
 	// Create topology server and cell
 	ts := clustersetup.CreateTopologyCell(t, etcdClientAddr, config.CellName)
+	createdCells := map[string]bool{config.CellName: true}
+	for _, cell := range config.PoolerCells {
+		if !createdCells[cell] {
+			createdCells[cell] = true
+			_ = clustersetup.CreateTopologyCell(t, etcdClientAddr, cell).Close()
+		}
+	}
 
 	// Create the database entry in topology with backup_location
 	var backupLocation *clustermetadatapb.BackupLocation
@@ -550,6 +568,7 @@ func New(t *testing.T, opts ...SetupOption) *ShardSetup {
 		EtcdCmd:            etcdCmd,
 		TopoServer:         ts,
 		CellName:           config.CellName,
+		multiCell:          config.DurabilityPolicy == "MULTI_CELL_AT_LEAST_2",
 		runningCtx:         runningCtx,
 		cancel:             cancel,
 		Multipoolers:       make(map[string]*MultipoolerInstance),
@@ -575,6 +594,9 @@ func New(t *testing.T, opts ...SetupOption) *ShardSetup {
 		multipoolerPort := utils.GetFreePort(t)
 
 		inst := setup.CreateMultipoolerInstance(t, name, grpcPort, pgPort, multipoolerPort)
+		if len(config.PoolerCells) > 0 {
+			inst.Multipooler.Cell = config.PoolerCells[i]
+		}
 		inst.Multipooler.ExtraArgs = append(inst.Multipooler.ExtraArgs, config.MultipoolerExtraArgs...)
 		if config.EnableMultipoolerPGTLS {
 			paths := setup.MultipoolerPGTLSCertPaths
@@ -1281,7 +1303,17 @@ func checkBootstrapStatus(ctx context.Context, t *testing.T, setup *ShardSetup) 
 					syncNames[id.Name] = struct{}{}
 				}
 			}
-			missingSync := missingNames(allNames, syncNames)
+			wantSync := allNames
+			if setup.multiCell {
+				// Only standbys outside the primary's cell are synchronous.
+				wantSync = make(map[string]struct{})
+				for n, other := range setup.Multipoolers {
+					if other.Multipooler.Cell != inst.Multipooler.Cell {
+						wantSync[n] = struct{}{}
+					}
+				}
+			}
+			missingSync := missingNames(wantSync, syncNames)
 
 			// Verify connected_followers contains every replica (all names except this primary).
 			followerNames := make(map[string]struct{})

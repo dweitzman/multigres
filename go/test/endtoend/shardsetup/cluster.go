@@ -55,6 +55,7 @@ type ShardSetup struct {
 	EtcdCmd        *executil.Cmd
 	TopoServer     topoclient.Store
 	CellName       string
+	multiCell      bool // The durability policy counts cells, not poolers
 
 	// Context for all processes started by this ShardSetup.
 	// Cancelled when Cleanup() is called to gracefully terminate all processes.
