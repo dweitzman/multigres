@@ -182,7 +182,7 @@ func (f *fakeRuleStore) ReconcileGUC(_ context.Context, _ bool) error {
 	return f.reconcileGUCErr
 }
 
-func (f *fakeRuleStore) StuckProposalHasQuorum(_ context.Context) bool {
+func (f *fakeRuleStore) AwaitStuckProposalQuorum(_ context.Context) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.stuckProposalHasQuorum

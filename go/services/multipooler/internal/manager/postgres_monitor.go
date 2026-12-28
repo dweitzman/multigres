@@ -1250,7 +1250,7 @@ func (pm *MultipoolerManager) shouldDecideStuckProposal(ctx context.Context, sta
 	if commonconsensus.IsRuleRevoked(status.GetCurrentPosition().GetPosition(), status.GetTermRevocation()) {
 		return false
 	}
-	return pm.consensusMgr.Rules().StuckProposalHasQuorum(ctx)
+	return pm.consensusMgr.Rules().AwaitStuckProposalQuorum(ctx)
 }
 
 // standbyStuckDiverged reports whether this up standby has been unable to stream

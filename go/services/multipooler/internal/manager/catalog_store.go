@@ -267,7 +267,7 @@ const catalogCommitCheckInterval = 100 * time.Millisecond
 // for the standbys, which a backend does only with the record in the WAL, or
 // once it is idle outside a transaction or gone.
 //
-// $2 is the start time an earlier look returned, ” on the first look. A
+// $2 is the start time an earlier look returned, empty on the first look. A
 // process ID is reused once its backend is gone, so the backend is told apart
 // by when it started: another session that later gets the same process ID is
 // not waited for.
