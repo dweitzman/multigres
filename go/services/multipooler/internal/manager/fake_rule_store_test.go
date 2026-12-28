@@ -78,6 +78,7 @@ type fakeRuleStore struct {
 	inconsistentGUC    bool
 
 	stuckProposalHasQuorum    bool
+	awaitProposalDurableCalls int
 	decideStuckProposalCalled bool
 	reconcileGUCCalled        bool
 	reconcileGUCErr           error
@@ -182,10 +183,14 @@ func (f *fakeRuleStore) ReconcileGUC(_ context.Context, _ bool) error {
 	return f.reconcileGUCErr
 }
 
-func (f *fakeRuleStore) AwaitStuckProposalQuorum(_ context.Context) bool {
+func (f *fakeRuleStore) AwaitProposalDurable(_ context.Context) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.stuckProposalHasQuorum
+	f.awaitProposalDurableCalls++
+	if !f.stuckProposalHasQuorum {
+		return errors.New("no quorum holds the proposal")
+	}
+	return nil
 }
 
 func (f *fakeRuleStore) CheckFlushed(context.Context, commonconsensus.PolicyWithCohort, pgutil.LSN) error {

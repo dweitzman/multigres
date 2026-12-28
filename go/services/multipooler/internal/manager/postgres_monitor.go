@@ -1244,13 +1244,22 @@ func (pm *MultipoolerManager) shouldDecideStuckProposal(ctx context.Context, sta
 	if role != commonconsensus.ConsensusRoleLeader || !state.pgMode.OutOfRecovery() {
 		return false
 	}
-	// A crash during Recruit can leave a primary that has already promised a later term.
-	// It must not write under the rule it gave up.
 	status := pm.consensusMgr.CachedConsensusStatus()
-	if commonconsensus.IsRuleRevoked(status.GetCurrentPosition().GetPosition(), status.GetTermRevocation()) {
+	position := status.GetCurrentPosition().GetPosition()
+	// Nearly every tick ends here, without a query: this tick already read the position.
+	if commonconsensus.IsRuleDecided(position) {
 		return false
 	}
-	return pm.consensusMgr.Rules().AwaitStuckProposalQuorum(ctx)
+	// A crash during Recruit can leave a primary that has already promised a later term.
+	// It must not write under the rule it gave up.
+	if commonconsensus.IsRuleRevoked(position, status.GetTermRevocation()) {
+		return false
+	}
+	if err := pm.consensusMgr.Rules().AwaitProposalDurable(ctx); err != nil {
+		pm.logger.InfoContext(ctx, "MonitorPostgres: a rule proposal is still undecided", "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
+		return false
+	}
+	return true
 }
 
 // standbyStuckDiverged reports whether this up standby has been unable to stream

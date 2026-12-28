@@ -71,11 +71,11 @@ type RuleStorer interface {
 	// action lock.
 	ReconcileGUC(ctx context.Context, inRecovery bool) error
 
-	// AwaitStuckProposalQuorum reports whether the current rule is an undecided
-	// proposal whose WAL a quorum holds, waiting briefly for standbys that are just
-	// behind (stuckProposalCheckTimeout). It returns at once if the rule is decided.
-	// Only meaningful on the primary that wrote it. Safe to call without the action lock.
-	AwaitStuckProposalQuorum(ctx context.Context) bool
+	// AwaitProposalDurable waits briefly (proposalDurableCheckTimeout) for a quorum to
+	// hold the WAL of the outstanding proposal, and fails saying what is missing if none
+	// does. If the rule is already decided it returns nil at once. Only meaningful on
+	// the primary that wrote the proposal. Safe to call without the action lock.
+	AwaitProposalDurable(ctx context.Context) error
 
 	// DecideStuckProposal decides the current proposal exactly as it stands, if a
 	// quorum holds its WAL, waiting for one for up to proposalFlushTimeout. It does
@@ -218,31 +218,26 @@ func (rs *ruleStore) ReconcileGUC(ctx context.Context, inRecovery bool) error {
 	return rs.syncStandby.SetPolicy(lockedCtx, policy)
 }
 
-// stuckProposalCheckTimeout bounds AwaitStuckProposalQuorum. Standbys that are keeping
-// up reach a position within milliseconds; ones that aren't are asked again later.
-const stuckProposalCheckTimeout = 200 * time.Millisecond
+// proposalDurableCheckTimeout bounds AwaitProposalDurable. Standbys that are keeping up
+// reach a position within milliseconds; ones that aren't are asked again later.
+const proposalDurableCheckTimeout = 200 * time.Millisecond
 
-// AwaitStuckProposalQuorum implements RuleStorer.
-func (rs *ruleStore) AwaitStuckProposalQuorum(ctx context.Context) bool {
-	// The cache is enough to rule out the usual case, a decided rule, without a query.
-	if consensus.IsRuleDecided(rs.CachedPosition().GetPosition()) {
-		return false
-	}
+// AwaitProposalDurable implements RuleStorer.
+func (rs *ruleStore) AwaitProposalDurable(ctx context.Context) error {
 	pos, err := rs.ObservePosition(ctx)
-	if err != nil || consensus.IsRuleDecided(pos.GetPosition()) {
-		return false
+	if err != nil {
+		return err
+	}
+	if consensus.IsRuleDecided(pos.GetPosition()) {
+		return nil
 	}
 	policy, err := expectedSyncStandbyPolicy(pos.GetPosition())
 	if err != nil {
-		return false
+		return err
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, stuckProposalCheckTimeout)
+	ctx, cancel := context.WithTimeout(ctx, proposalDurableCheckTimeout)
 	defer cancel()
-	if err := rs.awaitProposalFlushed(checkCtx, policy); err != nil {
-		rs.logger.InfoContext(ctx, "a rule proposal is still undecided", "error", err)
-		return false
-	}
-	return true
+	return rs.awaitProposalFlushed(ctx, policy)
 }
 
 // DecideStuckProposal implements RuleStorer. The proposal's WAL is already written, so

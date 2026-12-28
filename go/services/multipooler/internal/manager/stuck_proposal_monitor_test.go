@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	commonconsensus "github.com/multigres/multigres/go/common/consensus"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus/consensustest"
@@ -88,6 +89,20 @@ func TestDetermineRemedialAction_DecideStuckProposal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestShouldDecideStuckProposal_DecidedRuleCostsNothing: the usual tick has no proposal, so
+// it must neither wait nor query postgres to find that out.
+func TestShouldDecideStuckProposal_DecidedRuleCostsNothing(t *testing.T) {
+	self := &clustermetadatapb.ID{Component: clustermetadatapb.ID_MULTIPOOLER, Cell: "zone1", Name: "test-pooler"}
+	frs := &fakeRuleStore{stuckProposalHasQuorum: true, pos: &clustermetadatapb.PoolerPosition{
+		Position: &clustermetadatapb.RulePosition{Decision: &clustermetadatapb.ShardRule{
+			RuleNumber: &clustermetadatapb.RuleNumber{CoordinatorTerm: 5}, LeaderId: self, CohortMembers: []*clustermetadatapb.ID{self},
+		}},
+	}}
+	pm := newStuckProposalTestManager(t, self, frs, 0)
+	assert.False(t, pm.shouldDecideStuckProposal(t.Context(), postgresState{pgMode: pgmode.Primary}, commonconsensus.ConsensusRoleLeader))
+	assert.Zero(t, frs.awaitProposalDurableCalls)
 }
 
 func TestTakeRemedialAction_DecideStuckProposal(t *testing.T) {
