@@ -153,8 +153,7 @@ func TestCatalogReadsAreDurable(t *testing.T) {
 type undurableWrite struct {
 	manager multipoolermanagerpb.MultipoolerManagerClient
 	name    string
-	// opID is the creation's operation, "" when the creation failed before
-	// it could say.
+	// opID is the creation's operation.
 	opID string
 	// before is the catalog served just before the write.
 	before *multipoolermanagerdatapb.GetShardingCatalogResponse
@@ -203,15 +202,12 @@ func writeWithoutStandbys(t *testing.T, setup *shardsetup.ShardSetup, manager mu
 	}
 
 	// The creation's commit waits for a standby that is not there.
-	created := make(chan *multipoolermanagerdatapb.CreateTableGroupResponse, 1)
+	created := make(chan error, 1)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), utils.ScaleTimeout(30*time.Second))
 		defer cancel()
-		resp, err := manager.CreateTableGroup(ctx, &multipoolermanagerdatapb.CreateTableGroupRequest{Name: name})
-		if err != nil {
-			t.Logf("CreateTableGroup %s returned: %v", name, err)
-		}
-		created <- resp
+		_, err := manager.CreateTableGroup(ctx, &multipoolermanagerdatapb.CreateTableGroupRequest{Name: name})
+		created <- err
 	}()
 
 	catalog := connectToCatalog(t, setup)
@@ -231,7 +227,12 @@ func writeWithoutStandbys(t *testing.T, setup *shardsetup.ShardSetup, manager mu
 		err := catalog.QueryRowContext(t.Context(), "SELECT count(*) FROM multigres.tablegroup WHERE name = $1", name).Scan(&n)
 		return err == nil && n == 1
 	}, utils.ScaleTimeout(30*time.Second), 100*time.Millisecond, "the primary's postgres never showed the tablegroup")
-	w.opID = (<-created).GetOperationId()
+	// postgres reports a cancelled wait as a successful commit; the caller must not.
+	err := <-created
+	require.Error(t, err, "CreateTableGroup succeeded with no standby holding it")
+	t.Logf("CreateTableGroup %s returned: %v", name, err)
+	require.NoError(t, catalog.QueryRowContext(t.Context(), `SELECT o.operation_id::text FROM multigres.operation o
+		JOIN multigres.tablegroup g ON (o.request->>'tablegroup_id')::bigint = g.tablegroup_id WHERE g.name = $1`, name).Scan(&w.opID))
 	return w
 }
 
@@ -255,12 +256,10 @@ func (w *undurableWrite) requireReadsRefused(t *testing.T) {
 		_, err := w.manager.ListTableGroups(ctx, &multipoolermanagerdatapb.ListTableGroupsRequest{})
 		return err
 	})
-	if w.opID != "" {
-		requireRefused("GetOperation", func(ctx context.Context) error {
-			_, err := w.manager.GetOperation(ctx, &multipoolermanagerdatapb.GetOperationRequest{OperationId: w.opID})
-			return err
-		})
-	}
+	requireRefused("GetOperation", func(ctx context.Context) error {
+		_, err := w.manager.GetOperation(ctx, &multipoolermanagerdatapb.GetOperationRequest{OperationId: w.opID})
+		return err
+	})
 }
 
 // requireServedOnceStandbysReturn brings the standbys back and checks that

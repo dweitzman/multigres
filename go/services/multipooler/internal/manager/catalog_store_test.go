@@ -570,3 +570,74 @@ func TestCatalogStore_ReadFailsAtOnceWhenNotLeading(t *testing.T) {
 	st.store.checkDurable = ask
 	st.requireDurable(t, ctx, st.store.beginRead())
 }
+
+// PostgreSQL reports a commit whose wait for the standbys was cancelled as
+// successful. The caller must not hear of success until the standbys hold it.
+func TestCatalogStoreWrite_SucceedsOnlyOnceDurable(t *testing.T) {
+	unchanged := func(context.Context, executor.InternalTx, catalogVersions, int64) (catalogChange, error) {
+		return catalogNothingWritten, nil
+	}
+	wrote := func(context.Context, executor.InternalTx, catalogVersions, int64) (catalogChange, error) {
+		return catalogNoSnapshotChange, nil
+	}
+	newStore := func(t *testing.T) *catalogStoreTest {
+		st := newCatalogStoreTest(t)
+		st.env.expectLock()
+		st.env.expectCommit()
+		return st
+	}
+	fails := func(t *testing.T, st *catalogStoreTest, write catalogWriter) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err := st.store.write(ctx, write)
+		require.ErrorContains(t, err, "committed but is not known to be durable")
+		assert.Equal(t, mtrpcpb.Code_UNAVAILABLE, mterrors.Code(err))
+	}
+
+	t.Run("a write the standbys lack fails, and so does a retry that finds it in place", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/100")
+		fails(t, st, wrote)
+		fails(t, st, unchanged)
+		st.set("0/200", "0/200")
+		_, err := st.store.write(t.Context(), unchanged)
+		require.NoError(t, err)
+	})
+
+	t.Run("a write waits for the standbys", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/100")
+		done := make(chan error, 1)
+		go func() {
+			_, err := st.store.write(t.Context(), wrote)
+			done <- err
+		}()
+		require.Eventually(t, func() bool { return st.rounds() > 0 }, 5*time.Second, time.Millisecond)
+		select {
+		case err := <-done:
+			t.Fatalf("the write returned before the standbys held it: %v", err)
+		default:
+		}
+		st.set("0/200", "0/200")
+		require.NoError(t, <-done)
+	})
+
+	t.Run("a pooler that became primary again meanwhile does not vouch for it", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/200")
+		fails(t, st, func(context.Context, executor.InternalTx, catalogVersions, int64) (catalogChange, error) {
+			st.store.forget()
+			return catalogNoSnapshotChange, nil
+		})
+	})
+
+	t.Run("a fence ack is held to the same", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/100")
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		err := st.env.pm.recordFenceAcks(ctx, nil)
+		require.ErrorContains(t, err, "the fence ack transaction committed but is not known to be durable")
+	})
+}
