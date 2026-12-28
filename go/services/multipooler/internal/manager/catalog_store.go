@@ -33,7 +33,8 @@ import (
 // needs the first: a read is durable once the standbys hold the WAL of the last
 // write, and only the writer knows where that WAL ends. Every transaction that
 // writes a catalog table runs in transact, most of them through write; every
-// read that leaves this pooler asks awaitDurable.
+// read that leaves this pooler asks awaitDurable. A write reports success only
+// once it is durable too (transactDurably).
 //
 // Why a read can see a write that is not durable: under synchronous
 // replication PostgreSQL shows a commit to other sessions once the synchronous
@@ -108,6 +109,11 @@ type catalogStore struct {
 	// setWrittenLocked changes both.
 	written pgutil.LSN
 	durable bool
+	// checkErr is why the last check did not show written to be durable, for the
+	// error a read that gives up waiting returns.
+	checkErr error
+	// notLeading is whether polling stopped because this pooler does not lead.
+	notLeading bool
 	// polling is whether the goroutine that asks whether written is durable
 	// is running.
 	polling bool
@@ -191,7 +197,7 @@ func (c *catalogStore) waitLocked() <-chan struct{} {
 // setWrittenLocked sets written, 0 for unknown. Nothing has shown it to be
 // durable yet. Caller holds c.mu.
 func (c *catalogStore) setWrittenLocked(lsn pgutil.LSN) {
-	c.written, c.durable = lsn, false
+	c.written, c.durable, c.checkErr = lsn, false, nil
 	c.wakeLocked()
 }
 
@@ -262,7 +268,7 @@ const catalogCommitCheckInterval = 100 * time.Millisecond
 // for the standbys, which a backend does only with the record in the WAL, or
 // once it is idle outside a transaction or gone.
 //
-// $2 is the start time an earlier look returned, ” on the first look. A
+// $2 is the start time an earlier look returned, empty on the first look. A
 // process ID is reused once its backend is gone, so the backend is told apart
 // by when it started: another session that later gets the same process ID is
 // not waited for.
@@ -374,6 +380,28 @@ func (c *catalogStore) transact(ctx context.Context, timeout time.Duration, what
 	return nil
 }
 
+// transactDurably is transact that also returns only once the standbys are seen
+// to hold what the transaction committed, or read if it wrote nothing. A
+// successful COMMIT alone doesn't show that: when its wait for the standbys is
+// cancelled, PostgreSQL reports success with only a warning. After an error the
+// write may still have been made, as after a failed commit.
+//
+// The catalog schema doesn't use it: bootstrap creates the schema before the
+// shard has a leader, and every new primary ensures it again.
+func (c *catalogStore) transactDurably(ctx context.Context, timeout time.Duration, what string, body func(ctx context.Context, tx executor.InternalTx) (wrote bool, err error)) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	generation := c.beginRead()
+	if err := c.transact(ctx, timeout, what, body); err != nil {
+		return err
+	}
+	if err := c.awaitWritten(ctx, generation); err != nil {
+		// UNAVAILABLE whatever the reason: the caller finds the primary and retries.
+		return mterrors.WithCode(mterrors.Wrapf(err, "the %s transaction committed but is not known to be durable", what), mtrpcpb.Code_UNAVAILABLE)
+	}
+	return nil
+}
+
 // write runs write in a catalog write transaction on the admin pool, under
 // tableGroupOpTimeout. It owns the catalog write protocol described in
 // routing_snapshot.go: it locks the catalog_state row before the writer
@@ -387,8 +415,8 @@ func (c *catalogStore) transact(ctx context.Context, timeout time.Duration, what
 // about the catalog, so the caller rediscovers the primary and retries. It
 // returns the advanced versions, or for catalogNoSnapshotChange, where nothing
 // advances and nothing is published, the current versions unchanged. A writer
-// that reports catalogNothingWritten still commits, so that its caller hears
-// of success only after the standbys acknowledged the transaction.
+// that reports catalogNothingWritten still commits and waits, so that its caller
+// hears of success only once what it found in place is durable.
 func (c *catalogStore) write(ctx context.Context, write catalogWriter) (catalogVersions, error) {
 	pm := c.pm
 	if err := pm.checkCatalogShard(); err != nil {
@@ -403,7 +431,7 @@ func (c *catalogStore) write(ctx context.Context, write catalogWriter) (catalogV
 	}
 	var versions catalogVersions
 	advanced := false
-	err = c.transact(ctx, tableGroupOpTimeout, "catalog", func(ctx context.Context, tx executor.InternalTx) (bool, error) {
+	err = c.transactDurably(ctx, tableGroupOpTimeout, "catalog", func(ctx context.Context, tx executor.InternalTx) (bool, error) {
 		current, err := lockCatalogState(ctx, tx)
 		if err != nil {
 			return false, err
@@ -463,7 +491,7 @@ func (c *catalogStore) beginRead() catalogGeneration {
 // errCatalogReadSpansGenerations is what awaitDurable answers a read that began
 // in an earlier generation than the one the store is in.
 var errCatalogReadSpansGenerations = mterrors.New(mtrpcpb.Code_ABORTED,
-	"this pooler became the catalog primary again during the catalog read; retry")
+	"this pooler became the catalog primary again in the meantime; retry")
 
 // awaitDurable returns once every commit a catalog read could have seen is
 // durable. It is called after the read has returned, with what beginRead
@@ -490,47 +518,76 @@ func (c *catalogStore) awaitDurable(ctx context.Context, generation catalogGener
 	if !c.tracksDurability() {
 		return c.stillPrimary(ctx)
 	}
+	if err := c.awaitWritten(ctx, generation); err != nil {
+		if err == errCatalogReadSpansGenerations { //nolint:errorlint // the sentinel itself, never wrapped
+			return nil, err
+		}
+		return nil, mterrors.WithCode(mterrors.Wrap(err, "the catalog read is not known to be durable"), mtrpcpb.Code_UNAVAILABLE)
+	}
+	rule, err := c.stillPrimary(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// The primary check is not made under the lock. A pooler that was
+	// demoted and became primary again while it ran would pass it in a
+	// new generation, about whose WAL awaitWritten said nothing.
+	if c.beginRead() != generation {
+		return nil, errCatalogReadSpansGenerations
+	}
+	return rule, nil
+}
+
+// awaitWritten returns once no catalog write is running and written is durable.
+// It fails if generation has ended, if this pooler does not lead, or when ctx ends.
+func (c *catalogStore) awaitWritten(ctx context.Context, generation catalogGeneration) error {
+	if !c.tracksDurability() {
+		return nil
+	}
+	polled := false
 	for {
 		c.mu.Lock()
 		switch {
 		case c.generation != generation:
 			c.mu.Unlock()
-			return nil, errCatalogReadSpansGenerations
+			return errCatalogReadSpansGenerations
 		case c.writing > 0:
 		case c.written == 0:
 			c.mu.Unlock()
 			if err := c.takeWritten(ctx, generation); err != nil {
-				return nil, mterrors.WithCode(mterrors.Wrap(err, "the catalog read is not known to be durable"), mtrpcpb.Code_UNAVAILABLE)
+				return err
 			}
 			continue
 		case c.durable:
 			c.mu.Unlock()
-			rule, err := c.stillPrimary(ctx)
-			if err != nil {
-				return nil, err
-			}
-			// The primary check is not made under the lock. A pooler that was
-			// demoted and became primary again while it ran would pass it in a
-			// new generation, about whose WAL the durable above says nothing.
-			c.mu.Lock()
-			same := c.generation == generation
+			return nil
+		case polled && c.notLeading:
+			err := c.checkErr
 			c.mu.Unlock()
-			if !same {
-				return nil, errCatalogReadSpansGenerations
-			}
-			return rule, nil
+			return err
 		default:
 			c.startPollLocked()
+			polled = true
 		}
 		changed := c.waitLocked()
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
-			return nil, mterrors.Errorf(mtrpcpb.Code_UNAVAILABLE,
-				"the catalog read is not known to be durable: the standbys are not yet seen to hold the last catalog write: %v", context.Cause(ctx))
+			return mterrors.Errorf(mtrpcpb.Code_UNAVAILABLE,
+				"the standbys are not yet seen to hold the last catalog write, retry once the catalog shard can write again: %v%s", context.Cause(ctx), c.lastCheckFailure())
 		case <-changed:
 		}
 	}
+}
+
+// lastCheckFailure says why the last check did not show written to be durable, or
+// returns "" if there is nothing to say.
+func (c *catalogStore) lastCheckFailure() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.checkErr == nil {
+		return ""
+	}
+	return "; last check: " + c.checkErr.Error()
 }
 
 // stillPrimary returns the rule this pooler is the catalog primary under now,
@@ -569,7 +626,7 @@ func (c *catalogStore) startPollLocked() {
 	if c.polling {
 		return
 	}
-	c.polling = true
+	c.polling, c.notLeading = true, false
 	go c.poll(telemetry.WithTask(c.pm.shutdownCtx, "catalog-durability"))
 }
 
@@ -606,10 +663,18 @@ func (c *catalogStore) poll(ctx context.Context) {
 			c.mu.Unlock()
 			continue
 		}
-		// A pooler that no longer leads cannot show anything durable; a read that
-		// still reaches it starts the poll again and fails at its deadline.
+		c.mu.Lock()
+		if c.generation == generation && c.written == written {
+			c.checkErr = err
+		}
+		c.mu.Unlock()
+		// A pooler that no longer leads cannot show anything durable: the reads
+		// waiting fail now, and a later one starts the poll again.
 		if mterrors.Code(err) == mtrpcpb.Code_FAILED_PRECONDITION {
-			stop()
+			c.mu.Lock()
+			c.polling, c.notLeading = false, true
+			c.wakeLocked()
+			c.mu.Unlock()
 			return
 		}
 		select {

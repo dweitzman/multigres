@@ -539,3 +539,105 @@ func TestCatalogStore_PollExitRace(t *testing.T) {
 	_ = sink
 	t.Logf("no stuck read in %d iterations", iterations)
 }
+
+// A read that gives up waiting says why the last check failed.
+func TestCatalogStore_TimeoutSaysWhyTheWriteIsNotDurable(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/300", "0/200")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := st.store.awaitDurable(ctx, st.store.beginRead())
+	require.ErrorContains(t, err, "last check: ")
+	require.ErrorContains(t, err, "no quorum")
+}
+
+// A pooler that does not lead refuses a waiting read at once, and answers again once it leads.
+func TestCatalogStore_ReadFailsAtOnceWhenNotLeading(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/300", "0/300")
+	ask := st.store.checkDurable
+	st.store.checkDurable = func(context.Context, pgutil.LSN) error {
+		return mterrors.New(mtrpcpb.Code_FAILED_PRECONDITION, "not the active leader")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := st.store.awaitDurable(ctx, st.store.beginRead())
+	assert.Equal(t, mtrpcpb.Code_UNAVAILABLE, mterrors.Code(err))
+	require.ErrorContains(t, err, "not the active leader")
+	require.NoError(t, ctx.Err(), "the read waited for its deadline")
+
+	st.idle(t)
+	st.store.checkDurable = ask
+	st.requireDurable(t, ctx, st.store.beginRead())
+}
+
+// PostgreSQL reports a commit whose wait for the standbys was cancelled as
+// successful. The caller must not hear of success until the standbys hold it.
+func TestCatalogStoreWrite_SucceedsOnlyOnceDurable(t *testing.T) {
+	unchanged := func(context.Context, executor.InternalTx, catalogVersions, int64) (catalogChange, error) {
+		return catalogNothingWritten, nil
+	}
+	wrote := func(context.Context, executor.InternalTx, catalogVersions, int64) (catalogChange, error) {
+		return catalogNoSnapshotChange, nil
+	}
+	newStore := func(t *testing.T) *catalogStoreTest {
+		st := newCatalogStoreTest(t)
+		st.env.expectLock()
+		st.env.expectCommit()
+		return st
+	}
+	fails := func(t *testing.T, st *catalogStoreTest, write catalogWriter) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		_, err := st.store.write(ctx, write)
+		require.ErrorContains(t, err, "committed but is not known to be durable")
+		assert.Equal(t, mtrpcpb.Code_UNAVAILABLE, mterrors.Code(err))
+	}
+
+	t.Run("a write the standbys lack fails, and so does a retry that finds it in place", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/100")
+		fails(t, st, wrote)
+		fails(t, st, unchanged)
+		st.set("0/200", "0/200")
+		_, err := st.store.write(t.Context(), unchanged)
+		require.NoError(t, err)
+	})
+
+	t.Run("a write waits for the standbys", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/100")
+		done := make(chan error, 1)
+		go func() {
+			_, err := st.store.write(t.Context(), wrote)
+			done <- err
+		}()
+		require.Eventually(t, func() bool { return st.rounds() > 0 }, 5*time.Second, time.Millisecond)
+		select {
+		case err := <-done:
+			t.Fatalf("the write returned before the standbys held it: %v", err)
+		default:
+		}
+		st.set("0/200", "0/200")
+		require.NoError(t, <-done)
+	})
+
+	t.Run("a pooler that became primary again meanwhile does not vouch for it", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/200")
+		fails(t, st, func(context.Context, executor.InternalTx, catalogVersions, int64) (catalogChange, error) {
+			st.store.forget()
+			return catalogNoSnapshotChange, nil
+		})
+	})
+
+	t.Run("a fence ack is held to the same", func(t *testing.T) {
+		st := newStore(t)
+		st.set("0/200", "0/100")
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		err := st.env.pm.recordFenceAcks(ctx, nil)
+		require.ErrorContains(t, err, "the fence ack transaction committed but is not known to be durable")
+	})
+}
