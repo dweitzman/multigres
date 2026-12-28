@@ -108,6 +108,9 @@ type catalogStore struct {
 	// setWrittenLocked changes both.
 	written pgutil.LSN
 	durable bool
+	// checkErr is why the last check did not show written to be durable, for the
+	// error a read that gives up waiting returns.
+	checkErr error
 	// polling is whether the goroutine that asks whether written is durable
 	// is running.
 	polling bool
@@ -191,7 +194,7 @@ func (c *catalogStore) waitLocked() <-chan struct{} {
 // setWrittenLocked sets written, 0 for unknown. Nothing has shown it to be
 // durable yet. Caller holds c.mu.
 func (c *catalogStore) setWrittenLocked(lsn pgutil.LSN) {
-	c.written, c.durable = lsn, false
+	c.written, c.durable, c.checkErr = lsn, false, nil
 	c.wakeLocked()
 }
 
@@ -527,10 +530,21 @@ func (c *catalogStore) awaitDurable(ctx context.Context, generation catalogGener
 		select {
 		case <-ctx.Done():
 			return nil, mterrors.Errorf(mtrpcpb.Code_UNAVAILABLE,
-				"the catalog read is not known to be durable: the standbys are not yet seen to hold the last catalog write: %v", context.Cause(ctx))
+				"the catalog read is not known to be durable: the standbys are not yet seen to hold the last catalog write: %v%s", context.Cause(ctx), c.lastCheckFailure())
 		case <-changed:
 		}
 	}
+}
+
+// lastCheckFailure says why the last check did not show written to be durable, or
+// returns "" if there is nothing to say.
+func (c *catalogStore) lastCheckFailure() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.checkErr == nil {
+		return ""
+	}
+	return "; last check: " + c.checkErr.Error()
 }
 
 // stillPrimary returns the rule this pooler is the catalog primary under now,
@@ -606,6 +620,11 @@ func (c *catalogStore) poll(ctx context.Context) {
 			c.mu.Unlock()
 			continue
 		}
+		c.mu.Lock()
+		if c.generation == generation && c.written == written {
+			c.checkErr = err
+		}
+		c.mu.Unlock()
 		// A pooler that no longer leads cannot show anything durable; a read that
 		// still reaches it starts the poll again and fails at its deadline.
 		if mterrors.Code(err) == mtrpcpb.Code_FAILED_PRECONDITION {

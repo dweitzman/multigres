@@ -24,7 +24,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	commonconsensus "github.com/multigres/multigres/go/common/consensus"
+	"github.com/multigres/multigres/go/common/mterrors"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
+	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 	"github.com/multigres/multigres/go/services/multipooler/internal/executor/mock"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
@@ -442,4 +444,55 @@ func TestSyncCommitString(t *testing.T) {
 	_, err := syncCommitString(multipoolermanagerdatapb.SynchronousCommitLevel(999))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unknown synchronous_commit level")
+}
+
+// TestCheckFlushed_SaysWhatEachMemberLacks: every way of not holding the WAL has its own
+// explanation, and none of them counts toward the quorum.
+func TestCheckFlushed_SaysWhatEachMemberLacks(t *testing.T) {
+	const name = "zone1_standby-1"
+	columns := []string{"application_name", "state", "flush_lsn", "sent", "flushed"}
+	holds := []any{name, "streaming", "0/200", true, true}
+	catchup := []any{name, "catchup", "0/100", false, false}
+	for _, tt := range []struct {
+		title string
+		rows  [][]any
+		want  string // "" if it counts
+	}{
+		{"holds it", [][]any{holds}, ""},
+		{"holds it while shutting down", [][]any{{name, "stopping", "0/200", true, true}}, ""},
+		{"not connected", nil, "zone1_standby-1 is not connected"},
+		{"another client is connected", [][]any{{"backup", "streaming", "0/200", true, true}}, "zone1_standby-1 is not connected"},
+		{"catching up", [][]any{catchup}, "zone1_standby-1 is connected but in state catchup"},
+		{"no flush reported", [][]any{{name, "streaming", nil, true, false}}, "zone1_standby-1 has not reported a flush yet"},
+		{"behind", [][]any{{name, "streaming", "0/100", true, false}}, "zone1_standby-1 has flushed only up to 0/100"},
+		{"diverged", [][]any{{name, "streaming", "0/300", false, true}}, "zone1_standby-1 has flushed up to 0/300 but was not sent that WAL"},
+		{"reconnected, stale row first", [][]any{catchup, holds}, ""},
+		{"reconnected, stale row last", [][]any{holds, catchup}, ""},
+	} {
+		t.Run(tt.title, func(t *testing.T) {
+			mockQS := mock.NewQueryService()
+			mockQS.AddQueryPattern("FROM pg_stat_replication", mock.MakeQueryResult(columns, tt.rows))
+			ssm := NewSyncStandbyManager(slog.New(slog.DiscardHandler), mockQS, testPoolerID(t, "zone1", "leader"))
+
+			err := ssm.CheckFlushed(t.Context(), flushTestPolicy(t, 2, "leader", "standby-1"), 0x200)
+			if tt.want == "" {
+				require.NoError(t, err)
+				return
+			}
+			assert.Equal(t, mtrpcpb.Code_FAILED_PRECONDITION, mterrors.Code(err))
+			require.ErrorContains(t, err, tt.want)
+			assert.NotContains(t, err.Error(), "zone1_leader", "the primary holds its own WAL")
+		})
+	}
+}
+
+func TestCheckFlushed_QueryAndScanFailures(t *testing.T) {
+	pc := flushTestPolicy(t, 2, "leader", "standby-1")
+	mockQS := mock.NewQueryService()
+	mockQS.AddQueryPatternOnceWithError("FROM pg_stat_replication", errors.New("postgres is down"))
+	mockQS.AddQueryPatternOnce("FROM pg_stat_replication", mock.MakeQueryResult([]string{"application_name"}, [][]any{{"zone1_standby-1"}}))
+	ssm := NewSyncStandbyManager(slog.New(slog.DiscardHandler), mockQS, testPoolerID(t, "zone1", "leader"))
+
+	require.ErrorContains(t, ssm.CheckFlushed(t.Context(), pc, 0x200), "postgres is down")
+	require.ErrorContains(t, ssm.CheckFlushed(t.Context(), pc, 0x200), "not enough columns")
 }

@@ -236,7 +236,11 @@ func (rs *ruleStore) StuckProposalHasQuorum(ctx context.Context) bool {
 	}
 	checkCtx, cancel := context.WithTimeout(ctx, stuckProposalCheckTimeout)
 	defer cancel()
-	return rs.awaitProposalFlushed(checkCtx, policy) == nil
+	if err := rs.awaitProposalFlushed(checkCtx, policy); err != nil {
+		rs.logger.InfoContext(ctx, "a rule proposal is still undecided", "error", err)
+		return false
+	}
+	return true
 }
 
 // DecideStuckProposal implements RuleStorer. The proposal's WAL is already written, so

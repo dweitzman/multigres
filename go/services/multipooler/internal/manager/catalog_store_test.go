@@ -539,3 +539,14 @@ func TestCatalogStore_PollExitRace(t *testing.T) {
 	_ = sink
 	t.Logf("no stuck read in %d iterations", iterations)
 }
+
+// A read that gives up waiting says why the last check failed.
+func TestCatalogStore_TimeoutSaysWhyTheWriteIsNotDurable(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/300", "0/200")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	_, err := st.store.awaitDurable(ctx, st.store.beginRead())
+	require.ErrorContains(t, err, "last check: ")
+	require.ErrorContains(t, err, "no quorum")
+}
