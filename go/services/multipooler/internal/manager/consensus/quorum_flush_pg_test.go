@@ -40,8 +40,20 @@ type walReceiver struct {
 
 func startWALReceiver(t *testing.T, appName string) *walReceiver {
 	t.Helper()
-	cmd := executil.Command(context.Background(), "pg_receivewal", "--synchronous", "--no-loop", "-D", t.TempDir(),
+	r := launchWALReceiver(t, appName, "--synchronous")
+	require.Eventually(t, func() bool {
+		return queryText(t, "SELECT count(*)::text FROM pg_stat_replication WHERE state = 'streaming' AND flush_lsn IS NOT NULL AND application_name = '"+appName+"'") == "1"
+	}, 10*time.Second, 20*time.Millisecond, "the receiver never started streaming")
+	return r
+}
+
+// launchWALReceiver starts a pg_receivewal without waiting for it to stream. Without
+// --synchronous it never reports what it has flushed.
+func launchWALReceiver(t *testing.T, appName string, args ...string) *walReceiver {
+	t.Helper()
+	args = append(args, "--no-loop", "-D", t.TempDir(),
 		"-d", "host="+pgTestFixture.socketDir+" user=postgres application_name="+appName)
+	cmd := executil.Command(context.Background(), "pg_receivewal", args...)
 	require.NoError(t, cmd.Start())
 	r := &walReceiver{t: t, cmd: cmd}
 	t.Cleanup(func() {
@@ -55,9 +67,6 @@ func startWALReceiver(t *testing.T, appName string) *walReceiver {
 			return queryText(t, "SELECT count(*)::text FROM pg_stat_replication WHERE application_name = '"+appName+"'") == "0"
 		}, 10*time.Second, 20*time.Millisecond)
 	})
-	require.Eventually(t, func() bool {
-		return queryText(t, "SELECT count(*)::text FROM pg_stat_replication WHERE state = 'streaming' AND flush_lsn IS NOT NULL AND application_name = '"+appName+"'") == "1"
-	}, 10*time.Second, 20*time.Millisecond, "the receiver never started streaming")
 	return r
 }
 
@@ -140,6 +149,22 @@ func TestCheckFlushed_PG(t *testing.T) {
 	require.NoError(t, ssm.CheckFlushed(ctx, pair, held), "what it flushed before still counts")
 	standby.resume()
 	eventually(pair, missing)
+}
+
+// TestCheckFlushed_PG_NoFlushReportedYet: a standby that was sent the WAL but has not
+// reported a flush does not count. A real one is in this state just after it connects.
+func TestCheckFlushed_PG_NoFlushReportedYet(t *testing.T) {
+	skipIfNoPG(t)
+	_, ssm := newTestRuleStoreWithRealSSM(t, testPoolerID(t, "zone1", "leader"))
+	launchWALReceiver(t, "zone1_standby-1")
+
+	lsn := writeWAL(t)
+	require.Eventually(t, func() bool {
+		return queryText(t, "SELECT count(*)::text FROM pg_stat_replication WHERE state = 'streaming' AND flush_lsn IS NULL AND sent_lsn >= '"+lsn.String()+"'") == "1"
+	}, 10*time.Second, 20*time.Millisecond, "the receiver was never sent the WAL")
+
+	err := ssm.CheckFlushed(t.Context(), flushTestPolicy(t, 2, "leader", "standby-1"), lsn)
+	assert.Equal(t, mtrpcpb.Code_FAILED_PRECONDITION, mterrors.Code(err))
 }
 
 // TestRuleStorePG_CancelledWaitLeavesTheRuleUndecided: PostgreSQL reports success for a
