@@ -65,7 +65,7 @@ type SyncStandbyManager interface {
 
 	// CheckFlushed returns nil if enough of pc's cohort to satisfy its policy has
 	// flushed this primary's WAL up to lsn, and a FAILED_PRECONDITION error saying what
-	// each other member lacks if not.
+	// each other member lacks if not. It fails with UNAVAILABLE in recovery.
 	// It asks which standbys hold the WAL, not whether a COMMIT returned: COMMIT also
 	// succeeds when its wait was cancelled, or ran under an older standby list.
 	//
@@ -244,17 +244,21 @@ func (s *postgresqlSyncStandbyManager) NeedsApply(ctx context.Context, pc common
 // standbyWALSQL compares what each connected standby was sent and has flushed with $1.
 // The two are compared separately because flush_lsn is NULL until the standby first
 // reports, and LEAST would ignore the NULL.
-const standbyWALSQL = `SELECT application_name, state, flush_lsn::text,
+//
+// The join gives a row even when no standby is connected, to say whether this postgres is
+// in recovery.
+const standbyWALSQL = `SELECT pg_is_in_recovery(), application_name, state, flush_lsn::text,
        COALESCE(sent_lsn >= $1::pg_lsn, false), COALESCE(flush_lsn >= $1::pg_lsn, false)
-FROM pg_stat_replication`
+FROM (SELECT 1) AS one LEFT JOIN pg_stat_replication ON true`
 
 // standbyWAL is a row of standbyWALSQL.
 type standbyWAL struct {
-	appName  string
-	state    string
-	flushLSN *string // nil until the standby first reports
-	sent     bool
-	flushed  bool
+	inRecovery bool   // this postgres, not the standby
+	appName    string // empty if no standby is connected
+	state      string
+	flushLSN   *string // nil until the standby first reports
+	sent       bool
+	flushed    bool
 }
 
 // shortfall says why the standby does not hold the WAL asked about, or returns "" if it does.
@@ -290,8 +294,12 @@ func (s *postgresqlSyncStandbyManager) CheckFlushed(ctx context.Context, pc comm
 	shortfalls := map[string]string{topoclient.ClusterIDString(s.localID): ""}
 	for _, row := range result.StructuredRows() {
 		var w standbyWAL
-		if err := executor.ScanRow(row, &w.appName, &w.state, &w.flushLSN, &w.sent, &w.flushed); err != nil {
+		if err := executor.ScanRow(row, &w.inRecovery, &w.appName, &w.state, &w.flushLSN, &w.sent, &w.flushed); err != nil {
 			return mterrors.Wrap(err, "failed to read a standby's replication state")
+		}
+		// Its standbys, if any, replicate another primary's WAL through it.
+		if w.inRecovery {
+			return mterrors.New(mtrpcpb.Code_UNAVAILABLE, "this pooler's postgres is in recovery, not a primary")
 		}
 		// Other replication clients, such as backups, have names that don't parse.
 		standby, err := ParseApplicationName(w.appName)

@@ -111,6 +111,8 @@ type catalogStore struct {
 	// checkErr is why the last check did not show written to be durable, for the
 	// error a read that gives up waiting returns.
 	checkErr error
+	// notLeading is whether polling stopped because this pooler does not lead.
+	notLeading bool
 	// polling is whether the goroutine that asks whether written is durable
 	// is running.
 	polling bool
@@ -493,6 +495,7 @@ func (c *catalogStore) awaitDurable(ctx context.Context, generation catalogGener
 	if !c.tracksDurability() {
 		return c.stillPrimary(ctx)
 	}
+	polled := false
 	for {
 		c.mu.Lock()
 		switch {
@@ -522,8 +525,13 @@ func (c *catalogStore) awaitDurable(ctx context.Context, generation catalogGener
 				return nil, errCatalogReadSpansGenerations
 			}
 			return rule, nil
+		case polled && c.notLeading:
+			err := c.checkErr
+			c.mu.Unlock()
+			return nil, mterrors.WithCode(mterrors.Wrap(err, "the catalog read is not known to be durable"), mtrpcpb.Code_UNAVAILABLE)
 		default:
 			c.startPollLocked()
+			polled = true
 		}
 		changed := c.waitLocked()
 		c.mu.Unlock()
@@ -583,7 +591,7 @@ func (c *catalogStore) startPollLocked() {
 	if c.polling {
 		return
 	}
-	c.polling = true
+	c.polling, c.notLeading = true, false
 	go c.poll(telemetry.WithTask(c.pm.shutdownCtx, "catalog-durability"))
 }
 
@@ -625,10 +633,13 @@ func (c *catalogStore) poll(ctx context.Context) {
 			c.checkErr = err
 		}
 		c.mu.Unlock()
-		// A pooler that no longer leads cannot show anything durable; a read that
-		// still reaches it starts the poll again and fails at its deadline.
+		// A pooler that no longer leads cannot show anything durable: the reads
+		// waiting fail now, and a later one starts the poll again.
 		if mterrors.Code(err) == mtrpcpb.Code_FAILED_PRECONDITION {
-			stop()
+			c.mu.Lock()
+			c.polling, c.notLeading = false, true
+			c.wakeLocked()
+			c.mu.Unlock()
 			return
 		}
 		select {

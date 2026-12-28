@@ -550,3 +550,23 @@ func TestCatalogStore_TimeoutSaysWhyTheWriteIsNotDurable(t *testing.T) {
 	require.ErrorContains(t, err, "last check: ")
 	require.ErrorContains(t, err, "no quorum")
 }
+
+// A pooler that does not lead refuses a waiting read at once, and answers again once it leads.
+func TestCatalogStore_ReadFailsAtOnceWhenNotLeading(t *testing.T) {
+	st := newCatalogStoreTest(t)
+	st.set("0/300", "0/300")
+	ask := st.store.checkDurable
+	st.store.checkDurable = func(context.Context, pgutil.LSN) error {
+		return mterrors.New(mtrpcpb.Code_FAILED_PRECONDITION, "not the active leader")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := st.store.awaitDurable(ctx, st.store.beginRead())
+	assert.Equal(t, mtrpcpb.Code_UNAVAILABLE, mterrors.Code(err))
+	require.ErrorContains(t, err, "not the active leader")
+	require.NoError(t, ctx.Err(), "the read waited for its deadline")
+
+	st.idle(t)
+	st.store.checkDurable = ask
+	st.requireDurable(t, ctx, st.store.beginRead())
+}
