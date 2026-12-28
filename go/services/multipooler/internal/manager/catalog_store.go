@@ -573,7 +573,7 @@ func (c *catalogStore) awaitWritten(ctx context.Context, generation catalogGener
 		select {
 		case <-ctx.Done():
 			return mterrors.Errorf(mtrpcpb.Code_UNAVAILABLE,
-				"the standbys are not yet seen to hold the last catalog write: %v%s", context.Cause(ctx), c.lastCheckFailure())
+				"the standbys are not yet seen to hold the last catalog write, retry once the catalog shard can write again: %v%s", context.Cause(ctx), c.lastCheckFailure())
 		case <-changed:
 		}
 	}

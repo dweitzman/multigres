@@ -61,6 +61,11 @@ session that wants the statement to wait out provisioning sets
 
 **Catalog primary pooler.** The multipooler that is primary for the catalog
 shard is the only writer of the catalog tables, through its admin connection.
+It reports a write done, and answers `GetShardingCatalog`, `ListTableGroups` and
+`GetOperation`, only once enough standbys hold the last write. If they can't,
+for example because too few are up, those calls fail with `UNAVAILABLE` until
+the shard can write again, usually after a failover. A write that failed this way
+may still have been made.
 It serves six RPCs on the pooler manager service:
 
 - `CreateTableGroup(name, shards, if_not_exists)` records the intent in one
