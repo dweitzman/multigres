@@ -256,7 +256,7 @@ func (rs *ruleStore) CheckProposalDurable(ctx context.Context) error {
 //
 // The row doesn't say whether the proposal was externally certified, so this asks for the
 // combined policy, which such a proposal may never meet. It then stays undecided until a
-// coordinator resolves it.
+// new externally certified change replaces it. See the TODO in CreateRuleTables.
 func (rs *ruleStore) DecideStuckProposal(ctx context.Context) error {
 	if err := actionlock.AssertActionLockHeld(ctx); err != nil {
 		return fmt.Errorf("DecideStuckProposal: %w", err)
@@ -480,6 +480,11 @@ func (rs *ruleStore) CreateRuleTables(ctx context.Context, policy *clustermetada
 	execCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
 
+	// TODO: consider two more proposal columns, so that a stuck proposal can be finished as it
+	// was meant to be. Existing clusters would need a migration, and NULL must mean "unknown".
+	//   - its coordinator, which only rule_history records today;
+	//   - whether it skips the outgoing quorum (externally certified). Without this, finishing
+	//     it can wait forever for an outgoing cohort that is gone, or empty at bootstrap.
 	if _, err := rs.queryService.QueryAdmin(execCtx, `CREATE TABLE multigres.current_rule (
 		shard_id                           BYTEA PRIMARY KEY,
 		decision_coordinator_term          BIGINT NOT NULL,
@@ -837,6 +842,8 @@ func (rs *ruleStore) maybeFinalizeStuckProposal(
 			return nil, false, fmt.Errorf("propagation: promotion hook: %w", err)
 		}
 		promoted = true
+		// A position kept from before the promotion was read on an earlier timeline.
+		rs.forgetPositionPastProposal()
 	}
 
 	// After a promotion, standbys reconnect only once they get SetPrimary. Writing a proposal
@@ -1085,7 +1092,6 @@ func (rs *ruleStore) UpdateRule(ctx context.Context, update *RuleUpdateBuilder) 
 		}),
 	}
 	eventlog.Emit(ctx, rs.logger, eventlog.Started, proposeEvent)
-	rs.forgetPositionPastProposal()
 	_, writeErr := rs.writeRuleProposal(ctx, ruleProposalWriteParams{
 		casTerm:          currentTerm,
 		casSubterm:       currentSubterm,
@@ -1319,6 +1325,8 @@ type ruleProposalWriteParams struct {
 // pg_rewind). For primary-side cohort changes standbys are already streaming
 // and the ack is nearly immediate. RuleWriteTimeout covers both cases.
 func (rs *ruleStore) writeRuleProposal(ctx context.Context, p ruleProposalWriteParams) (*clustermetadatapb.PoolerPosition, error) {
+	rs.forgetPositionPastProposal()
+
 	execCtx, cancel := context.WithTimeout(ctx, timeouts.RuleWriteTimeout)
 	defer cancel()
 
@@ -1577,8 +1585,8 @@ func (rs *ruleStore) flushedPosition(ctx context.Context) (quorumProof, error) {
 	return quorumProof{lsn: lsn, readAt: readAt}, nil
 }
 
-// forgetPositionPastProposal is called before a proposal is written: a position from before
-// that write can't be past it, even if its rule number was used before.
+// forgetPositionPastProposal drops the remembered position. A position from before a proposal
+// is written can't be past it, even if its rule number was used before.
 func (rs *ruleStore) forgetPositionPastProposal() {
 	rs.mu.Lock()
 	defer rs.mu.Unlock()
