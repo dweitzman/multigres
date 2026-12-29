@@ -13,6 +13,16 @@
 // limitations under the License.
 
 // Package consensus provides utilities for working with consensus types.
+//
+// Its comments use these words for a WAL position, or for the rule written there:
+//   - Held by a quorum: enough of the cohort has it right now. A later failover can still
+//     drop it, if it was copied from an earlier leader.
+//   - Durable: a quorum holds it together with the current leader's own rule, so no later
+//     leader can be chosen without it. Once durable, always durable, unless an operator
+//     certifies a recovery that loses it.
+//   - Decided: recorded as the current rule. This applies only to rules.
+//
+// See docs/ha/consensus-overview.md and docs/ha/propagation.md.
 package consensus
 
 import (

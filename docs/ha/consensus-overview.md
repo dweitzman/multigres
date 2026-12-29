@@ -23,6 +23,14 @@ lose earlier durable transactions" isn't a separate requirement, it's just what 
 WAL is. That leaves one invariant, **preservation**: a position that became
 durable is never lost.
 
+One case needs care. After a failover, the new leader may copy transactions from
+an earlier leader that never reached a quorum. A quorum of those copies isn't
+enough: another failover could still choose a node that lacks them but has a rule
+with a higher number. They become durable once a quorum also holds the new
+leader's own rule change, which comes after them in the WAL. Once durable, a
+position stays durable, even after the nodes that hold it are recruited for a
+later failover.
+
 Preservation makes recovery decidable. Durability is a position on a log, so the
 surviving node with the furthest WAL holds every durable position — promoting it
 loses nothing durable. Preservation runs one way: anything dropped during
