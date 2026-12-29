@@ -25,7 +25,8 @@ The leader that proposed the rule finishes it. Its postgres monitor checks
 whether enough standbys now hold the proposal, and if so decides it. The rule
 belongs to the leader's own term, so once a quorum holds it, it is durable.
 
-The leader doesn't do this after pledging a later term.
+The leader doesn't do this after pledging a later term, or for a shard's first
+rule.
 
 ## The leader is gone
 
