@@ -83,11 +83,15 @@ type MultipoolerManager struct {
 	// Deprecated: use servicePoolerID instead.
 	serviceID       *clustermetadatapb.ID
 	servicePoolerID consensus.ReplicaID
-	replTracker     *heartbeat.ReplTracker
 	pubsubListener  *pubsub.Listener
-	replStats       *replicationstats.Tracker
 	schemaTracker   *schematracker.Tracker
 	pgctldClient    pgctldpb.PgCtldClient
+
+	// replTracker and replStats are replaced under mu when connections reopen,
+	// and nil in between. They are atomic because status reads don't hold mu;
+	// load once per use, since the next load can return nil.
+	replTracker atomic.Pointer[heartbeat.ReplTracker]
+	replStats   atomic.Pointer[replicationstats.Tracker]
 
 	// catalog tracks the catalog shard's catalog writes and proves its reads
 	// durable (catalog_store.go).
@@ -874,12 +878,13 @@ func (pm *MultipoolerManager) startHeartbeat(ctx context.Context, shardID []byte
 	if pm.config.StaticLeader {
 		newTracker = heartbeat.NewReplTrackerWriteOnce
 	}
-	pm.replTracker = newTracker(pm.qsc.InternalQueryService(), pm.logger, shardID, poolerID, pm.config.HeartbeatIntervalMs)
+	tracker := newTracker(pm.qsc.InternalQueryService(), pm.logger, shardID, poolerID, pm.config.HeartbeatIntervalMs)
+	pm.replTracker.Store(tracker)
 
 	// Register with StateManager and sync to current state. This ensures the
 	// heartbeat writer starts for PRIMARY or the reader starts for REPLICA,
 	// based on whatever state the StateManager currently holds.
-	return pm.stateManager.RegisterAndSync(ctx, pm.replTracker)
+	return pm.stateManager.RegisterAndSync(ctx, tracker)
 }
 
 // startReplicationStats starts the reserved-connection replication-stats
@@ -894,8 +899,9 @@ func (pm *MultipoolerManager) startReplicationStats(ctx context.Context) error {
 	if err != nil {
 		pm.logger.WarnContext(ctx, "failed to initialise some replicationstats metrics", "error", err)
 	}
-	pm.replStats = replicationstats.NewTracker(pm.qsc.InternalQueryService(), metrics, pm.logger, pm.config.ReplicationStatsPollIntervalMs)
-	return pm.stateManager.RegisterAndSync(ctx, pm.replStats)
+	tracker := replicationstats.NewTracker(pm.qsc.InternalQueryService(), metrics, pm.logger, pm.config.ReplicationStatsPollIntervalMs)
+	pm.replStats.Store(tracker)
+	return pm.stateManager.RegisterAndSync(ctx, tracker)
 }
 
 // startSchemaTracker starts computing the schema token and syncs it to the
@@ -1021,7 +1027,7 @@ func (pm *MultipoolerManager) openConnectionsLocked() {
 
 	// Create sidecar schema and start heartbeat before opening query service controller
 	// This ensures the schema exists before queries can be served
-	if pm.replTracker == nil {
+	if pm.replTracker.Load() == nil {
 		pm.logger.Info("MultipoolerManager: Starting database heartbeat") //nolint:sloglint // message intentionally starts with an operation name or proper noun
 		ctx := context.TODO()
 		// TODO: populate shard ID
@@ -1044,7 +1050,7 @@ func (pm *MultipoolerManager) openConnectionsLocked() {
 
 	// Start the replication-stats poller (reserved connection metrics for
 	// logical replication), alongside heartbeat/pubsub.
-	if pm.replStats == nil {
+	if pm.replStats.Load() == nil {
 		if err := pm.startReplicationStats(context.TODO()); err != nil {
 			pm.logger.Error("failed to start replication stats poller", "error", err)
 		}
@@ -1072,10 +1078,10 @@ func (pm *MultipoolerManager) closeConnectionsLocked(forReopen bool) {
 	// the next fan-out: every reopen during a pg_rewind loop then leaves another
 	// heartbeat writer that starts at the next promotion, all upserting the same
 	// row.
-	if pm.replTracker != nil {
-		pm.stateManager.Unregister(pm.replTracker)
-		pm.replTracker.Close()
-		pm.replTracker = nil
+	if tracker := pm.replTracker.Load(); tracker != nil {
+		pm.stateManager.Unregister(tracker)
+		tracker.Close()
+		pm.replTracker.Store(nil)
 	}
 
 	if pm.pubsubListener != nil {
@@ -1084,10 +1090,10 @@ func (pm *MultipoolerManager) closeConnectionsLocked(forReopen bool) {
 		pm.pubsubListener = nil
 	}
 
-	if pm.replStats != nil {
-		pm.stateManager.Unregister(pm.replStats)
-		pm.replStats.Close()
-		pm.replStats = nil
+	if tracker := pm.replStats.Load(); tracker != nil {
+		pm.stateManager.Unregister(tracker)
+		tracker.Close()
+		pm.replStats.Store(nil)
 	}
 
 	if pm.schemaTracker != nil {
@@ -1159,10 +1165,11 @@ func (pm *MultipoolerManager) BackupStatusSnapshot() backupengine.Snapshot {
 // zero value (closed, no connections) if the poller hasn't started yet —
 // e.g. during early startup, or on a standby, where it never runs.
 func (pm *MultipoolerManager) ReplicationStatsStatus() replicationstats.PollerStatus {
-	if pm.replStats == nil {
+	tracker := pm.replStats.Load()
+	if tracker == nil {
 		return replicationstats.PollerStatus{}
 	}
-	return pm.replStats.Poller().Status()
+	return tracker.Poller().Status()
 }
 
 // checkReady returns an error if the manager is not in Ready state
@@ -1947,11 +1954,12 @@ func (pm *MultipoolerManager) ReplicationLag(ctx context.Context) (time.Duration
 		return 0, err
 	}
 
-	if pm.replTracker == nil {
+	tracker := pm.replTracker.Load()
+	if tracker == nil {
 		return 0, mterrors.New(mtrpcpb.Code_UNAVAILABLE, "replication tracker not initialized")
 	}
 
-	return pm.replTracker.HeartbeatReader().Status()
+	return tracker.HeartbeatReader().Status()
 }
 
 // Start initializes the MultipoolerManager

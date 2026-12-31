@@ -156,11 +156,11 @@ func (pm *MultipoolerManager) GracefulShutdown(ctx context.Context) {
 	// Close, their tickers (and periodic Postgres queries) would keep
 	// running until process exit. Nil guards: some unit tests construct
 	// MultipoolerManager via struct literal without a replTracker/replStats.
-	if pm.replTracker != nil {
-		pm.replTracker.Close()
+	if tracker := pm.replTracker.Load(); tracker != nil {
+		tracker.Close()
 	}
-	if pm.replStats != nil {
-		pm.replStats.Close()
+	if tracker := pm.replStats.Load(); tracker != nil {
+		tracker.Close()
 	}
 
 	// Signal long-lived subscribers (health-stream gRPC handlers) that the

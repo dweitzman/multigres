@@ -646,8 +646,8 @@ func (pm *MultipoolerManager) getPrimaryStatusInternal(ctx context.Context) (*mu
 	// The leader's own first-hand view of its heartbeat writer's last
 	// proven-quorum-acked write, available even when no follower is reachable
 	// to relay the replicated row.
-	if pm.replTracker != nil {
-		if writer := pm.replTracker.HeartbeatWriter(); writer != nil {
+	if tracker := pm.replTracker.Load(); tracker != nil {
+		if writer := tracker.HeartbeatWriter(); writer != nil {
 			if lsn, ts, ok := writer.LastProven(); ok {
 				status.QuorumCommitLsn = lsn.String()
 				status.QuorumCommitTs = timestamppb.New(ts)
@@ -667,13 +667,14 @@ func (pm *MultipoolerManager) getPrimaryStatusInternal(ctx context.Context) (*mu
 // this write names. A failed upgrade is logged and the write still runs: the transition to
 // serving primary repeats the upgrade and does not serve without it.
 func (pm *MultipoolerManager) writeHeartbeatForAckedProposal(ctx context.Context, lsn pgutil.LSN, startedAt time.Time) {
-	if pm.replTracker == nil {
+	tracker := pm.replTracker.Load()
+	if tracker == nil {
 		return
 	}
 	if err := pm.upgradeHeartbeatTable(ctx); err != nil {
 		pm.logger.WarnContext(ctx, "failed to upgrade the heartbeat table before an acked rule proposal", "error", err)
 	}
-	if err := pm.replTracker.HeartbeatWriter().WriteProven(ctx, lsn, startedAt); err != nil {
+	if err := tracker.HeartbeatWriter().WriteProven(ctx, lsn, startedAt); err != nil {
 		pm.logger.WarnContext(ctx, "failed to write the heartbeat for an acked rule proposal", "lsn", lsn.String(), "error", err)
 	}
 }

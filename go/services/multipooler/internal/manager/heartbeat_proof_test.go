@@ -32,7 +32,7 @@ const heartbeatWritePattern = "(?s)INSERT INTO multigres\\.heartbeat.*"
 func newHeartbeatProofManager(t *testing.T, queryService *mock.QueryService) *MultipoolerManager {
 	t.Helper()
 	pm := newGracefulShutdownTestManager(t, nil)
-	pm.replTracker = heartbeat.NewReplTracker(queryService, pm.logger, []byte("0"), "pooler-1", 250)
+	pm.replTracker.Store(heartbeat.NewReplTracker(queryService, pm.logger, []byte("0"), "pooler-1", 250))
 	return pm
 }
 
@@ -51,7 +51,7 @@ func TestWriteHeartbeatForAckedProposal(t *testing.T) {
 
 		pm.writeHeartbeatForAckedProposal(t.Context(), lsn, startedAt)
 
-		got, ts, have := pm.replTracker.HeartbeatWriter().LastProven()
+		got, ts, have := pm.replTracker.Load().HeartbeatWriter().LastProven()
 		require.True(t, have)
 		assert.Equal(t, "0/100", got.String())
 		assert.Equal(t, startedAt, ts)
@@ -65,7 +65,7 @@ func TestWriteHeartbeatForAckedProposal(t *testing.T) {
 
 		pm.writeHeartbeatForAckedProposal(t.Context(), lsn, startedAt)
 
-		got, _, have := pm.replTracker.HeartbeatWriter().LastProven()
+		got, _, have := pm.replTracker.Load().HeartbeatWriter().LastProven()
 		require.True(t, have)
 		assert.Equal(t, "0/100", got.String())
 	})
@@ -103,7 +103,7 @@ func TestWriteHeartbeatForAckedProposal(t *testing.T) {
 
 		pm.writeHeartbeatForAckedProposal(t.Context(), lsn, startedAt)
 
-		got, _, have := pm.replTracker.HeartbeatWriter().LastProven()
+		got, _, have := pm.replTracker.Load().HeartbeatWriter().LastProven()
 		require.True(t, have)
 		assert.Equal(t, "0/100", got.String())
 		assert.Equal(t, 1, writes)
@@ -111,7 +111,7 @@ func TestWriteHeartbeatForAckedProposal(t *testing.T) {
 
 	t.Run("no heartbeat tracker is a no-op", func(t *testing.T) {
 		pm := newGracefulShutdownTestManager(t, nil)
-		pm.replTracker = nil
+		pm.replTracker.Store(nil)
 		assert.NotPanics(t, func() { pm.writeHeartbeatForAckedProposal(t.Context(), lsn, startedAt) })
 	})
 }

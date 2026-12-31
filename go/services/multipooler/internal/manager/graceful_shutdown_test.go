@@ -206,18 +206,18 @@ func TestGracefulShutdown_ClosesReplTracker(t *testing.T) {
 	pm := newGracefulShutdownTestManager(t, nil)
 
 	queryService := mock.NewQueryService()
-	pm.replTracker = heartbeat.NewReplTracker(queryService, pm.logger, []byte("test-shard"), "test-pooler", 250)
-	require.NoError(t, pm.stateManager.RegisterAndSync(t.Context(), pm.replTracker))
+	pm.replTracker.Store(heartbeat.NewReplTracker(queryService, pm.logger, []byte("test-shard"), "test-pooler", 250))
+	require.NoError(t, pm.stateManager.RegisterAndSync(t.Context(), pm.replTracker.Load()))
 
 	// newGracefulShutdownTestManager's StateManager derives RoutingRoleReplica
 	// (nilConsensusStatus, zero-value pgMode is never OutOfRecovery), so
 	// RegisterAndSync above already switched the tracker into reader mode.
-	require.True(t, pm.replTracker.HeartbeatReader().IsOpen(),
+	require.True(t, pm.replTracker.Load().HeartbeatReader().IsOpen(),
 		"precondition: reader should already be running before shutdown")
 
 	pm.GracefulShutdown(t.Context())
 
-	assert.False(t, pm.replTracker.HeartbeatReader().IsOpen(),
+	assert.False(t, pm.replTracker.Load().HeartbeatReader().IsOpen(),
 		"GracefulShutdown must close the heartbeat reader, not just switch its mode")
 }
 
@@ -229,10 +229,10 @@ func TestStartReplicationStats_RegistersAndSyncsTracker(t *testing.T) {
 	pm.qsc = &mockPoolerController{queryService: mock.NewQueryService()}
 
 	require.NoError(t, pm.startReplicationStats(t.Context()))
-	require.NotNil(t, pm.replStats)
+	require.NotNil(t, pm.replStats.Load())
 
-	pm.replStats.Close()
-	assert.False(t, pm.replStats.Poller().IsOpen())
+	pm.replStats.Load().Close()
+	assert.False(t, pm.replStats.Load().Poller().IsOpen())
 }
 
 // TestGracefulShutdown_ClosesReplStats is a regression-shape test mirroring
@@ -262,12 +262,12 @@ func TestGracefulShutdown_ClosesReplStats(t *testing.T) {
 	pm.actionLock.Release(lockCtx)
 
 	require.NoError(t, pm.startReplicationStats(t.Context()))
-	require.True(t, pm.replStats.Poller().IsOpen(),
+	require.True(t, pm.replStats.Load().Poller().IsOpen(),
 		"precondition: poller should already be running before shutdown")
 
 	pm.GracefulShutdown(t.Context())
 
-	assert.False(t, pm.replStats.Poller().IsOpen(),
+	assert.False(t, pm.replStats.Load().Poller().IsOpen(),
 		"GracefulShutdown must close the replicationstats tracker, not just switch its mode")
 }
 

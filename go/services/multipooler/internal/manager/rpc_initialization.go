@@ -227,7 +227,7 @@ func (pm *MultipoolerManager) waitForDatabaseConnection(ctx context.Context) err
 	// Test if database is already reachable
 	if _, err := pm.adminQuery(ctx, "SELECT 1"); err == nil {
 		// Start heartbeat tracker if not already running
-		if pm.replTracker == nil {
+		if pm.replTracker.Load() == nil {
 			shardID := []byte("0") // default shard ID
 			poolerID := pm.serviceID.Name
 			if err := pm.startHeartbeat(ctx, shardID, poolerID); err != nil {
@@ -259,7 +259,7 @@ func (pm *MultipoolerManager) waitForDatabaseConnection(ctx context.Context) err
 			pm.logger.InfoContext(ctx, "database connection established successfully", "attempts", attempt)
 
 			// Start heartbeat tracker if not already running
-			if pm.replTracker == nil {
+			if pm.replTracker.Load() == nil {
 				shardID := []byte("0") // default shard ID
 				poolerID := pm.serviceID.Name
 				if err := pm.startHeartbeat(ctx, shardID, poolerID); err != nil {

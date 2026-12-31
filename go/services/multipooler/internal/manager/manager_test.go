@@ -1041,7 +1041,7 @@ func TestReopenConnections_DoesNotLeakHeartbeatWriters(t *testing.T) {
 
 	var old []*heartbeat.ReplTracker
 	for range 3 {
-		old = append(old, pm.replTracker)
+		old = append(old, pm.replTracker.Load())
 		pm.reopenConnections(t.Context())
 	}
 	t.Cleanup(func() {
@@ -1059,7 +1059,7 @@ func TestReopenConnections_DoesNotLeakHeartbeatWriters(t *testing.T) {
 	for i, rt := range old {
 		assert.False(t, rt.HeartbeatWriter().IsOpen(), "tracker %d was closed by a reopen and must stay closed", i)
 	}
-	assert.True(t, pm.replTracker.HeartbeatWriter().IsOpen(), "the current tracker must write heartbeats")
+	assert.True(t, pm.replTracker.Load().HeartbeatWriter().IsOpen(), "the current tracker must write heartbeats")
 }
 
 // A static leader writes the heartbeat row once per start, not every interval:
@@ -1091,10 +1091,35 @@ func TestOpenConnections_StaticLeaderWritesHeartbeatOnce(t *testing.T) {
 		pm.closeConnectionsLocked(false /* forReopen */)
 	})
 
-	require.NotNil(t, pm.replTracker)
+	require.NotNil(t, pm.replTracker.Load())
 	require.Eventually(t, func() bool { return writes.Load() == 1 }, 2*time.Second, 5*time.Millisecond,
 		"a static leader writes the heartbeat row when it starts")
 	time.Sleep(300 * time.Millisecond)
 	assert.EqualValues(t, 1, writes.Load(), "and does not write it again while it stays leader")
-	assert.False(t, pm.replTracker.HeartbeatReader().IsOpen(), "nor reads it while it is the writable primary")
+	assert.False(t, pm.replTracker.Load().HeartbeatReader().IsOpen(), "nor reads it while it is the writable primary")
+}
+
+// Status reads don't hold pm.mu, so they must be safe while a reopen replaces
+// the trackers. Meaningful only under -race.
+func TestReopenConnections_ConcurrentStatusReads(t *testing.T) {
+	pm := newGracefulShutdownTestManager(t, nil)
+	pm.qsc = &mockPoolerController{queryService: mock.NewQueryService()}
+	pm.state = ManagerStateReady
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 500 {
+			_, _ = pm.ReplicationLag(t.Context())
+			_ = pm.ReplicationStatsStatus()
+		}
+	}()
+	for range 50 {
+		pm.reopenConnections(t.Context())
+	}
+	<-done
+
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+	pm.closeConnectionsLocked(false /* forReopen */)
 }
