@@ -12,7 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package manager implements the core MultipoolerManager business logic
 package manager
 
 import (

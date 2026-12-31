@@ -34,18 +34,6 @@ The system uses etcd for service discovery and topology storage. The topology is
 - **go/tools/**: Generic helpers (timers, retry, etc.) that aren't multigres-specific
 - **go/common/**: Shared multigres code (error codes, gRPC clients, protocol code, etc.)
 
-## Multipooler manager: keep feature state out
-
-`MultipoolerManager` (`go/services/multipooler/internal/manager/`) should own only the pooler's lifecycle (open, close, readiness, shutdown), the action lock, and the components it delegates to. Many of its current fields and methods predate this rule; don't add to them.
-
-When a feature needs new state in the multipooler:
-
-- **Give it its own type**, preferably in its own subpackage. The manager holds one field for it, not one field per piece of state.
-- **Let that type protect its own state** with its own lock or atomics, not the manager's `mu`. The action lock still decides which action may run; it doesn't replace the type's own locking.
-- **Pass in only what it needs** (a query service, a logger, a narrow interface). Don't give it a pointer to `MultipoolerManager`.
-
-`ConsensusManager` (`manager/consensus/`) and the backup `Engine` (`manager/backup/`) are examples to follow.
-
 ## Shared utilities
 
 Before defining new constants, helpers, or type wrappers for PG/SQL concepts, check whether they already exist in `go/common/`. Common spots worth grepping first:

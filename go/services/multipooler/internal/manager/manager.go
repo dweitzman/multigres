@@ -76,7 +76,7 @@ const (
 
 // MultipoolerManager manages the pooler lifecycle and PostgreSQL operations.
 // New feature state belongs in a component the manager holds, not in fields here;
-// see "Multipooler manager" in .claude/docs/architecture.md.
+// see doc.go.
 type MultipoolerManager struct {
 	logger     *slog.Logger
 	metrics    *managerMetrics
