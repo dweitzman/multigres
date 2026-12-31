@@ -402,7 +402,7 @@ starts.
 3. **Look up** each table in one catalog snapshot, read once for the
    statement. A table in the `multigres` schema belongs to `default`, where
    the catalog lives. A table the catalog doesn't place belongs to the
-   catalog's **home tablegroup**, which is `default`.
+   catalog's **home tablegroup**.
 4. **Route:**
 
    | The statement names                               | It goes to                |
@@ -419,8 +419,34 @@ The catalog snapshot, not the planner, says where things go
 (`go/common/shardingcatalog`): `Home` is the home tablegroup, `TableGroupOf`
 is the tablegroup that serves a table, and `SingleDestination` is true when
 every statement goes to the home tablegroup whatever it names, so the gateway
-skips the lookup. The home tablegroup is `default` everywhere below; `Home` is
-the one place that says so.
+skips the lookup.
+
+The home tablegroup is a catalog value,
+`multigres.catalog_state.home_tablegroup_id`, which the snapshot carries. NULL
+is `default`. It is always an active tablegroup with exactly one active shard:
+every catalog write checks that, so no write commits a home that is not, and a
+tablegroup cannot be dropped while it is the home. An import moves the home to
+its foreign tablegroup while it runs, so that everything no table places
+reaches the external database, and back to `default` at the cutover
+(`setHomeTableGroupTx` on the catalog primary). Moving it advances
+`plan_epoch`, since every cached plan that routed by the home is stale. The
+column came with catalog format 4, so a binary from before it that becomes the
+primary leaves the catalog alone and the home survives a rollback.
+
+Session state lives on the home tablegroup: temporary tables, `WITH HOLD`
+cursors, session advisory locks and the backend a pinned session holds. The
+statements that act on it name no table and go to the home with it: `SET`,
+`RESET` and `SHOW` when they reach a backend, `CLOSE`, `DISCARD`,
+`DEALLOCATE`, and a savepoint that opens a deferred transaction. What stays on
+`default` wherever the home is: logins, catalog reads, tablegroup and
+migration DDL, and `NOTIFY`, since the gateway listens there.
+
+Prepared transactions are on `default` only. `COMMIT PREPARED` and `ROLLBACK
+PREPARED` name nothing that says where the transaction is, and may come from
+another session, so they always go to `default`; `PREPARE TRANSACTION` in a
+transaction that runs on any other tablegroup is refused with SQLSTATE
+`0A000` and rolls the transaction back. The home tablegroup is `default`
+everywhere below.
 
 The same rule applies on every path that reaches a shard: a simple query;
 Parse (inside a transaction, where it is sent to a backend at once), Describe

@@ -84,6 +84,15 @@ func newTableGroupTestEnv(t *testing.T, tableGroup, shard string) *tableGroupTes
 		shutdownCtx:  t.Context(),
 	}
 	env.pm.stateManager.pgMode = pgmode.Primary
+	holdOwnCatalogDurably(env.pm)
+	// Every snapshot read ends with the home tablegroup, and every drop checks
+	// that its tablegroup is not the home. Here the home is the default
+	// tablegroup. Neither read is recorded in env.queries; a test about the
+	// home answers them itself first (expectHome, expectIsHome).
+	env.qs.AddQueryPattern("^"+regexp.QuoteMeta(snapshotHomeQuery)+"$",
+		mock.MakeQueryResult([]string{"home_tablegroup_id"}, [][]any{{int64(0)}}))
+	env.qs.AddQueryPattern("^"+regexp.QuoteMeta(selectIsHomeTableGroupSQL)+"$",
+		mock.MakeQueryResult([]string{"?column?"}, nil))
 	return env
 }
 
@@ -145,7 +154,7 @@ func (env *tableGroupTestEnv) expectImports(rows [][]any) {
 	env.expect("^"+regexp.QuoteMeta(selectUnfinishedImportSQL)+"$", []string{"coalesce", "migration_id", "count"}, rows)
 }
 
-// expectLock registers what writeCatalog does before its writer runs: the
+// expectLock registers what catalogStore.write does before its writer runs: the
 // catalog primary check and the catalog_state lock.
 func (env *tableGroupTestEnv) expectLock() {
 	env.expectPrimary()
@@ -155,6 +164,13 @@ func (env *tableGroupTestEnv) expectLock() {
 // expectAdvance registers the routing_version increment, returning version.
 func (env *tableGroupTestEnv) expectAdvance(version int64) {
 	env.expect("UPDATE multigres.catalog_state SET routing_version", []string{"routing_version", "plan_epoch"}, [][]any{{version, int64(0)}})
+}
+
+// expectAdvanceBoth registers the increment of routing_version and plan_epoch
+// together, returning the versions 5 and 3.
+func (env *tableGroupTestEnv) expectAdvanceBoth() {
+	env.expect("SET routing_version = routing_version \\+ 1, plan_epoch = plan_epoch \\+ 1",
+		[]string{"routing_version", "plan_epoch"}, [][]any{{int64(5), int64(3)}})
 }
 
 // expectCommit registers COMMIT, so it shows in env.queries.
@@ -285,7 +301,7 @@ func TestCreateTableGroup_RecordsIntent(t *testing.T) {
 	_, err = uuid.Parse(resp.OperationId)
 	require.NoError(t, err, "operation id is a UUID")
 
-	// The RPC checks for the catalog primary and writeCatalog checks again;
+	// The RPC checks for the catalog primary and catalogStore.write checks again;
 	// the catalog_state lock comes before any other catalog row, the snapshot
 	// the write would commit is checked, and the version advances once,
 	// inside the transaction.
@@ -1167,7 +1183,9 @@ func TestListTableGroups(t *testing.T) {
 		assert.Equal(t, []string{"0-inf"}, groups[1].Shards)
 		assert.Empty(t, groups[0].Connection, "a managed tablegroup has no connection")
 		assert.Equal(t, "src", groups[1].Connection)
-		require.Len(t, env.queries, 2)
+		// The primary check, the read, and the primary check again once the
+		// read is known durable.
+		require.Len(t, env.queries, 3)
 		assert.Contains(t, env.queries[1], "WHERE t.name <> $1 ORDER BY", "every state is listed")
 		// A retired shard is not listed; a foreign tablegroup's connection comes from its
 		// foreign_tablegroup row.

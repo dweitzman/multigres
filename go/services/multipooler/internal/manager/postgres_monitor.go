@@ -31,6 +31,7 @@ import (
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
+	"github.com/multigres/multigres/go/services/multipooler/internal/servingstate"
 	"github.com/multigres/multigres/go/tools/telemetry"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
@@ -245,7 +246,7 @@ const (
 	remedialActionStartPostgres
 	remedialActionRestoreFromBackup
 	remedialActionCreateFirstBackup
-	remedialActionReconcileGUC
+	remedialActionReapplyStandbyPolicy
 	// remedialActionFixPrimaryConnInfo means postgres is in recovery and the
 	// topology says REPLICA, but primary_conninfo doesn't match the primary
 	// recorded in consensus.ConsensusPromises.ReplicationPrimary (the most recent
@@ -358,8 +359,8 @@ func (a remedialAction) String() string {
 		return "restore-from-backup"
 	case remedialActionCreateFirstBackup:
 		return "create-first-backup"
-	case remedialActionReconcileGUC:
-		return "reconcile-guc"
+	case remedialActionReapplyStandbyPolicy:
+		return "reapply-standby-policy"
 	case remedialActionFixPrimaryConnInfo:
 		return "fix-primary-conninfo"
 	case remedialActionDemoteStalePrimary:
@@ -1165,8 +1166,8 @@ func (pm *MultipoolerManager) determineReplicationSettingsAction(ctx context.Con
 
 	// synchronous_standby_names is a primary concern: it has no effect on a
 	// standby, and setting it there leaks state.
-	if state.pgMode.OutOfRecovery() && pm.consensusMgr.Rules().HasInconsistentGUC(ctx) {
-		return remedialActionReconcileGUC
+	if state.pgMode.OutOfRecovery() && pm.consensusMgr.Rules().StandbyPolicyNeedsUpdate(ctx) {
+		return remedialActionReapplyStandbyPolicy
 	}
 
 	return remedialActionNone
@@ -1255,7 +1256,7 @@ func (pm *MultipoolerManager) shouldDecideStuckProposal(ctx context.Context, sta
 	if commonconsensus.IsRuleRevoked(position, status.GetTermRevocation()) {
 		return false
 	}
-	if err := pm.consensusMgr.Rules().CheckProposalDurable(ctx); err != nil {
+	if err := pm.consensusMgr.Rules().CheckProposalHeldByQuorum(ctx); err != nil {
 		pm.logger.InfoContext(ctx, "MonitorPostgres: a rule proposal is still undecided", "rule", stuckRuleNumber(position), "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
 		return false
 	}
@@ -1408,7 +1409,7 @@ func (pm *MultipoolerManager) markSuspectedDivergence(ctx context.Context) error
 		return nil
 	}
 	return pm.stateManager.Mutate(ctx, func(s *servingStateMutation) {
-		s.ServingStatus = reconciledServingStatus(s.ServingStatus, true)
+		s.applyHold(servingstate.HoldSuspectedDivergence)
 	})
 }
 
@@ -1604,7 +1605,7 @@ func (pm *MultipoolerManager) takeRemedialAction(ctx context.Context, action rem
 		if pm.stateManager != nil {
 			if err := pm.stateManager.Mutate(ctx, func(s *servingStateMutation) {
 				s.PostgresMode = pgmode.Unknown
-				s.ServingStatus = reconciledServingStatus(s.ServingStatus, true)
+				s.applyHold(servingstate.HoldPostgresRestart)
 			}); err != nil {
 				pm.logger.WarnContext(ctx, "MonitorPostgres: failed to retract writable role before restart", "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
 			}
@@ -1733,11 +1734,11 @@ func (pm *MultipoolerManager) takeRemedialAction(ctx context.Context, action rem
 			pm.logger.ErrorContext(ctx, "MonitorPostgres: failed to stop in-flight restore_command", "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
 		}
 
-	case remedialActionReconcileGUC:
+	case remedialActionReapplyStandbyPolicy:
 		pm.setMonitorReason(ctx, reasonPostgresRunning, "MonitorPostgres: PostgreSQL is running")
-		pm.logger.InfoContext(ctx, "MonitorPostgres: re-applying stale GUC") //nolint:sloglint // message intentionally starts with an operation name or proper noun
-		if err := pm.consensusMgr.Rules().ReconcileGUC(ctx, !state.pgMode.OutOfRecovery()); err != nil {
-			pm.logger.ErrorContext(ctx, "MonitorPostgres: GUC reconciliation failed", "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
+		pm.logger.InfoContext(ctx, "MonitorPostgres: re-applying the standby policy") //nolint:sloglint // message intentionally starts with an operation name or proper noun
+		if err := pm.consensusMgr.Rules().ReapplyStandbyPolicy(ctx, !state.pgMode.OutOfRecovery()); err != nil {
+			pm.logger.ErrorContext(ctx, "MonitorPostgres: failed to re-apply the standby policy", "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
 		}
 
 	case remedialActionDecideStuckProposal:
@@ -1748,7 +1749,7 @@ func (pm *MultipoolerManager) takeRemedialAction(ctx context.Context, action rem
 		// decision's write times out here, it can still complete later, and no tick would then
 		// see a stuck rule to update the slots for.
 		pm.updateSlotsForStuckCohort(ctx, commonconsensus.PossiblyUndecidedRule(position).GetCohortMembers())
-		if err := pm.consensusMgr.Rules().DecideStuckProposal(ctx); err != nil {
+		if err := pm.consensusMgr.Rules().DecideOwnStuckProposal(ctx); err != nil {
 			pm.logger.ErrorContext(ctx, "MonitorPostgres: failed to decide the stuck rule proposal, will retry", "rule", stuckRuleNumber(position), "error", err) //nolint:sloglint // message intentionally starts with an operation name or proper noun
 			return nil
 		}

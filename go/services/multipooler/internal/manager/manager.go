@@ -89,6 +89,10 @@ type MultipoolerManager struct {
 	schemaTracker   *schematracker.Tracker
 	pgctldClient    pgctldpb.PgCtldClient
 
+	// catalog tracks the catalog shard's catalog writes and proves its reads
+	// durable (catalog_store.go).
+	catalog *catalogStore
+
 	// connPoolMgr manages all connection pools (admin, regular, reserved)
 	connPoolMgr connpoolmanager.PoolManager
 
@@ -463,6 +467,7 @@ func newMultipoolerManager(logger *slog.Logger, multipooler *clustermetadatapb.M
 		ctx:    ctx,
 		cancel: cancel,
 	}
+	pm.catalog = newCatalogStore(pm)
 
 	// Apply the configured health-stream staleness override (zero is ignored,
 	// keeping the built-in default). Set before serving so the very first
@@ -730,7 +735,8 @@ func (pm *MultipoolerManager) openLocked(ctx context.Context, targetServingStatu
 		go pm.runCatalogVersionRefresh(telemetry.WithTask(pm.ctx, "catalog-version-refresh"), catalogVersionRefreshInterval)
 	}
 	if err := pm.stateManager.Mutate(ctx, func(s *servingStateMutation) {
-		s.ServingStatus = reconciledServingStatus(targetServingStatus, pm.migrationServingHold())
+		s.ServingStatus = targetServingStatus
+		s.applyHold(observedHold(false, pm.migrationServingHold()))
 	}); err != nil {
 		pm.logger.ErrorContext(ctx, "failed to transition serving status on open", "target", targetServingStatus, "error", err)
 	}

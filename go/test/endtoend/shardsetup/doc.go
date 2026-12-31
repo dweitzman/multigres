@@ -126,12 +126,16 @@
 //     each row landed on. In the shardedsetup smoke test, read public.orders
 //     back through the gateway in TestShardedTableRowsLandOnTheirShards, and
 //     extend TestGatewayServesTheDefaultTableGroup to a provisioned tablegroup.
+//   - Moving the home tablegroup: writeHomeTableGroup
+//     (home_tablegroup_test.go) writes catalog_state.home_tablegroup_id
+//     directly, through catalogTx. Once an import moves the home, the test
+//     drives the import instead.
 //   - A provisioner the end-to-end tests can run: provision and
 //     ProvisionTableGroup go, AddTableGroups waits on that provisioner, and
 //     tablegroup/creation_test.go asserts its name instead of
 //     ProvisionerName.
 //
-// One known difference from the product: writeCatalog validates the routing
+// One known difference from the product: catalogStore.write validates the routing
 // snapshot inside its transaction and refuses a write that would leave it
 // invalid, but RegisterShardedTable's direct write commits first and validates
 // after. A registration that breaks a catalog rule therefore commits an invalid

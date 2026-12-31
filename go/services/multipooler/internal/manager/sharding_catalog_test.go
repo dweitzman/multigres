@@ -128,6 +128,10 @@ func (f *fakeCatalogTx) QueryArgs(_ context.Context, sql string, args ...any) (*
 	if r, ok := f.results[sql]; ok {
 		return r, nil
 	}
+	if sql == snapshotHomeQuery {
+		// The default tablegroup is the home unless a test says otherwise.
+		return mock.MakeQueryResult([]string{"home_tablegroup_id"}, [][]any{{0}}), nil
+	}
 	return mock.MakeQueryResult(nil, nil), nil
 }
 
@@ -141,7 +145,7 @@ func (f *fakeCatalogTx) writes() []fakeCatalogCall {
 		switch c.sql {
 		case selectTablegroupsSQL, selectShardsSQL, selectOperationSQL, selectFencesSQL, selectFenceAcksSQL, selectShardPrimariesSQL,
 			snapshotTableGroupsQuery, snapshotShardsQuery, snapshotTablesQuery, snapshotShardIndicesQuery,
-			snapshotShardKeysQuery, snapshotShardKeyColumnsQuery:
+			snapshotShardKeysQuery, snapshotShardKeyColumnsQuery, snapshotHomeQuery:
 			continue
 		}
 		out = append(out, c)
@@ -150,7 +154,7 @@ func (f *fakeCatalogTx) writes() []fakeCatalogCall {
 }
 
 // testRoutingCurrent is the catalog versions the fence write tests write at,
-// as writeCatalog would pass them.
+// as catalogStore.write would pass them.
 var testRoutingCurrent = catalogVersions{routingVersion: 5, planEpoch: 2}
 
 // newFakeCatalogTx returns the catalog reads of a catalog with the default
@@ -199,9 +203,9 @@ func fenceResult(rows ...[]any) *sqltypes.Result {
 	}, rows)
 }
 
-// expectCatalogWrite registers writeCatalog's catalog primary check, the
+// expectCatalogWrite registers catalogStore.write's catalog primary check, the
 // catalog_state lock at testRoutingCurrent, the routing catalog's reads
-// answered from results, the fence writes, the snapshot reads writeCatalog
+// answered from results, the fence writes, the snapshot reads catalogStore.write
 // validates the write with, and COMMIT, all recorded in env.queries.
 func (env *tableGroupTestEnv) expectCatalogWrite(results map[string]*sqltypes.Result) {
 	env.expectPrimary()
@@ -237,7 +241,7 @@ func TestLoadShardingCatalog(t *testing.T) {
 	require.NoError(t, err)
 
 	for _, c := range tx.calls {
-		assert.NotContains(t, c.sql, "catalog_state", "writeCatalog owns the catalog_state lock and versions")
+		assert.NotContains(t, c.sql, "catalog_state", "catalogStore.write owns the catalog_state lock and versions")
 	}
 	assert.Equal(t, int64(5), cat.routingVersion)
 	assert.Equal(t, "srctg", cat.tablegroups[2].name)

@@ -269,9 +269,9 @@ func (e *Executor) QueryArgs(ctx context.Context, sql string, args ...any) (*sql
 // and starts a transaction on it, returning a handle that owns the reserved
 // connection until Commit or Rollback is called.
 //
-// The handle never calls EndUse, so the connection stays in use from here to
-// its release and the inactivity timeout does not apply to it: nothing looks
-// it up by ID, so nothing would otherwise show that the transaction is active.
+// The connection stays in use from here to its release, so the inactivity
+// timeout does not apply to it: nothing looks it up by ID, so nothing would
+// otherwise show that the transaction is active.
 func (e *Executor) Begin(ctx context.Context) (InternalTx, error) {
 	// Enable SQL text in trace spans for internal queries (safe - no user data).
 	ctx = client.WithQueryTracing(ctx, client.QueryTracingConfig{
@@ -280,7 +280,12 @@ func (e *Executor) Begin(ctx context.Context) (InternalTx, error) {
 
 	// Internal callers connect as the configured superuser and need no session
 	// settings or SCRAM passthrough keys.
-	reservedConn, err := e.poolManager.NewReservedConn(ctx, nil, e.poolManager.PgUser(), nil, nil)
+	//
+	// The done function is discarded on purpose: the handle holds the
+	// connection until Commit or Rollback releases it, with no idle time in
+	// between that the inactivity timeout could measure, so the connection
+	// stays in use for its whole life.
+	reservedConn, _, err := e.poolManager.NewReservedConn(ctx, nil, e.poolManager.PgUser(), nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create reserved connection: %w", err)
 	}
@@ -341,6 +346,17 @@ type genericTx struct {
 	// finished is set once the transaction has been committed or rolled back.
 	// Further queries on a finished tx are rejected.
 	finished bool
+}
+
+// BackendPID returns the process ID of the PostgreSQL backend the transaction
+// runs on, 0 when its connection does not say. It is not part of InternalTx:
+// a caller that needs it, to find a backend whose commit it could not see end,
+// asks for it by this method.
+func (tx *genericTx) BackendPID() uint32 {
+	if conn, ok := tx.conn.(interface{ ProcessID() uint32 }); ok {
+		return conn.ProcessID()
+	}
+	return 0
 }
 
 // Query implements InternalTx.
