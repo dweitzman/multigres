@@ -36,6 +36,7 @@ import (
 	"github.com/multigres/multigres/go/services/multipooler/internal/heartbeat"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 )
 
@@ -280,7 +281,7 @@ func seedRecordLifecycleForTest(t *testing.T, pm *MultipoolerManager, status clu
 	lockCtx, err := pm.actionLock.Acquire(t.Context(), "test-seed-lifecycle")
 	require.NoError(t, err)
 	defer pm.actionLock.Release(lockCtx)
-	require.NoError(t, pm.record.Mutate(lockCtx, func(s *MutablePoolerRecordState) {
+	require.NoError(t, pm.record.Mutate(lockCtx, func(s *poolerrecord.MutableState) {
 		s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{Status: status}
 	}))
 }
@@ -288,7 +289,7 @@ func seedRecordLifecycleForTest(t *testing.T, pm *MultipoolerManager, status clu
 // TestGracefulShutdown_AnnouncesStoppingInTopology verifies that GracefulShutdown
 // records STOPPING + reason + updated timestamp in topology, so operators see
 // the announcement immediately rather than only after shutdown completes. The
-// publisher is driven synchronously here via publishIfNeeded so the assertion
+// publisher is driven synchronously here via publishRecord so the assertion
 // doesn't depend on the goroutine clock.
 func TestGracefulShutdown_AnnouncesStoppingInTopology(t *testing.T) {
 	ctx := t.Context()
@@ -308,14 +309,14 @@ func TestGracefulShutdown_AnnouncesStoppingInTopology(t *testing.T) {
 	pm := newGracefulShutdownTestManager(t, nil)
 	pm.serviceID = id
 	pm.topoClient = ts
-	record, err := newPoolerRecord(pm.logger, ts, mp)
+	record, err := poolerrecord.New(pm.logger, ts, mp)
 	require.NoError(t, err)
 	pm.record = record
 
 	pm.GracefulShutdown(ctx)
 
 	// Drain the scheduled publish synchronously.
-	pm.record.publishIfNeeded(ctx)
+	publishRecord(t, pm.record)
 
 	stored, err := ts.GetMultipooler(ctx, id)
 	require.NoError(t, err)
@@ -331,7 +332,7 @@ func TestGracefulShutdown_AnnouncesStoppingInTopology(t *testing.T) {
 
 // TestMarkPoolerActive_TransitionsLifecycle verifies the STARTING → ACTIVE
 // transition: markPoolerActive flips the record's LifecycleStatus to ACTIVE
-// via record.Mutate and the publisher reflects it to topology. publishIfNeeded
+// via record.Mutate and the publisher reflects it to topology. publishRecord
 // is driven synchronously here so the assertion doesn't race the goroutine
 // clock.
 func TestMarkPoolerActive_TransitionsLifecycle(t *testing.T) {
@@ -359,7 +360,7 @@ func TestMarkPoolerActive_TransitionsLifecycle(t *testing.T) {
 	pm := newGracefulShutdownTestManager(t, nil)
 	pm.serviceID = id
 	pm.topoClient = ts
-	record, err := newPoolerRecord(pm.logger, ts, mp)
+	record, err := poolerrecord.New(pm.logger, ts, mp)
 	require.NoError(t, err)
 	pm.record = record
 	require.Equal(t,
@@ -376,7 +377,7 @@ func TestMarkPoolerActive_TransitionsLifecycle(t *testing.T) {
 
 	// Drain the scheduled publish synchronously so we can assert against
 	// topology without racing the publisher goroutine.
-	pm.record.publishIfNeeded(ctx)
+	publishRecord(t, pm.record)
 
 	stored, err := ts.GetMultipooler(ctx, id)
 	require.NoError(t, err)
@@ -412,7 +413,7 @@ func TestMarkPoolerActive_Idempotent(t *testing.T) {
 	pm := newGracefulShutdownTestManager(t, nil)
 	pm.serviceID = id
 	pm.topoClient = ts
-	record, err := newPoolerRecord(pm.logger, ts, mp)
+	record, err := poolerrecord.New(pm.logger, ts, mp)
 	require.NoError(t, err)
 	pm.record = record
 
@@ -424,9 +425,9 @@ func TestMarkPoolerActive_Idempotent(t *testing.T) {
 		"in-memory lifecycle stays ACTIVE on idempotent call")
 
 	// The cheap pre-check must short-circuit before record.Mutate; the
-	// publisher's desired stays at the seeded ACTIVE so publishIfNeeded
+	// publisher's desired stays at the seeded ACTIVE so publishRecord
 	// either no-ops or writes the same value back.
-	pm.record.publishIfNeeded(ctx)
+	publishRecord(t, pm.record)
 
 	stored, err := ts.GetMultipooler(ctx, id)
 	require.NoError(t, err)

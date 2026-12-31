@@ -29,6 +29,7 @@ import (
 	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
 	multipoolermanagerdatapb "github.com/multigres/multigres/go/pb/multipoolermanagerdata"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 	"github.com/multigres/multigres/go/services/multipooler/internal/servingstate"
 	"github.com/multigres/multigres/go/tools/telemetry"
@@ -93,7 +94,7 @@ func (pm *MultipoolerManager) markPoolerActive(ctx context.Context) {
 	}
 	defer pm.actionLock.Release(lockCtx)
 
-	if err := pm.record.Mutate(lockCtx, func(s *MutablePoolerRecordState) {
+	if err := pm.record.Mutate(lockCtx, func(s *poolerrecord.MutableState) {
 		if s.LifecycleStatus.GetStatus() == clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_ACTIVE {
 			return
 		}

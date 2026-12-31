@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package manager
+// Package poolerrecord owns the pooler's own entry in the topology: what it says,
+// and publishing it to etcd.
+package poolerrecord
 
 import (
 	"context"
@@ -48,7 +50,7 @@ var (
 	topoRecoveryBackoffMax  = time.Minute
 )
 
-// MutablePoolerRecordState is the slice of the Multipooler topology entry
+// MutableState is the slice of the Multipooler topology entry
 // that callers can change through Mutate and Unregister. The Mutate /
 // Unregister callbacks receive a pointer to a struct populated with the
 // current values, so a caller can read and conditionally update them.
@@ -57,7 +59,7 @@ var (
 // Hostname, PortMap) are set at construction and the record treats them as
 // immutable — exposing only this struct in the mutation API makes that
 // contract a property of the type system rather than a runtime check.
-type MutablePoolerRecordState struct {
+type MutableState struct {
 	// TODO: ServingStatus and LifecycleStatus are still owned here (the record is
 	// their source of truth). The direction is to move their ownership into the
 	// StateManager so the record only reflects effective state — see the ownership
@@ -71,15 +73,15 @@ type MutablePoolerRecordState struct {
 	RoutingState *clustermetadatapb.RoutingState
 }
 
-// poolerTopoStore is the subset of topoclient.Store used by poolerRecord.
-type poolerTopoStore interface {
+// topoStore is the subset of topoclient.Store used by Record.
+type topoStore interface {
 	RegisterMultipooler(ctx context.Context, multipooler *clustermetadatapb.Multipooler, allowUpdate bool) error
 	GetMultipooler(ctx context.Context, id *clustermetadatapb.ID) (*topoclient.MultipoolerInfo, error)
 	CreateMultipooler(ctx context.Context, multipooler *clustermetadatapb.Multipooler) error
 	ConnRecoveries(ctx context.Context, cell string) (<-chan struct{}, error)
 }
 
-// poolerRecord is the single owner of the local Multipooler topology entry.
+// Record is the single owner of the local Multipooler topology entry.
 //
 // It centralises three concerns that used to be spread across init.go and
 // manager.go:
@@ -106,9 +108,9 @@ type poolerTopoStore interface {
 // when the connection to the topology server is lost and regained, and then
 // re-creates the record if it is missing. Steady state adds no etcd load, so
 // the cost does not grow with the number of poolers.
-type poolerRecord struct {
+type Record struct {
 	logger     *slog.Logger
-	topoClient poolerTopoStore
+	topoClient topoStore
 
 	desired       atomic.Pointer[clustermetadatapb.Multipooler]
 	lastPublished atomic.Pointer[clustermetadatapb.Multipooler]
@@ -137,22 +139,22 @@ type poolerRecord struct {
 	tr           *toporeg.TopoReg
 }
 
-// unmanaged reports whether the pooler fronts an external PostgreSQL, by the
+// Unmanaged reports whether the pooler fronts an external PostgreSQL, by the
 // rule multiorch uses (topoclient.IsManagedPooler). The leadership mode never
 // changes for the lifetime of the process.
-func (r *poolerRecord) unmanaged() bool {
+func (r *Record) Unmanaged() bool {
 	return !topoclient.IsManagedPooler(r.desired.Load())
 }
 
-// newPoolerRecord returns a poolerRecord seeded with initial as the desired
+// New returns a Record seeded with initial as the desired
 // state. The caller hands ownership of initial to the record; further access
 // must go through Snapshot, Mutate, or the typed accessors.
 //
 // The seed need not carry a PoolerType: it is a derived, publish-only label (see
 // Type / routingStateForPublish). Returns an error to preserve the constructor's
 // signature; it does not currently fail.
-func newPoolerRecord(logger *slog.Logger, topoClient poolerTopoStore, initial *clustermetadatapb.Multipooler) (*poolerRecord, error) {
-	r := &poolerRecord{
+func New(logger *slog.Logger, topoClient topoStore, initial *clustermetadatapb.Multipooler) (*Record, error) {
+	r := &Record{
 		logger:     logger,
 		topoClient: topoClient,
 		wakeup:     make(chan struct{}, 1),
@@ -164,59 +166,59 @@ func newPoolerRecord(logger *slog.Logger, topoClient poolerTopoStore, initial *c
 
 // Id returns the pooler's identity. Effectively immutable — Mutate must not
 // change it.
-func (r *poolerRecord) Id() *clustermetadatapb.ID { return r.desired.Load().Id }
+func (r *Record) Id() *clustermetadatapb.ID { return r.desired.Load().Id }
 
 // ShardRef returns the pooler's shard identity. Effectively immutable.
-func (r *poolerRecord) ShardRef() *clustermetadatapb.ShardRef { return r.desired.Load().ShardRef }
+func (r *Record) ShardRef() *clustermetadatapb.ShardRef { return r.desired.Load().ShardRef }
 
 // PoolerDir returns the on-disk pooler directory. Effectively immutable.
-func (r *poolerRecord) PoolerDir() string { return r.desired.Load().PoolerDir }
+func (r *Record) PoolerDir() string { return r.desired.Load().PoolerDir }
 
 // TableGroupID is the catalog id of this pooler's tablegroup, 0 when unknown.
-func (r *poolerRecord) TableGroupID() int64 { return r.desired.Load().TablegroupId }
+func (r *Record) TableGroupID() int64 { return r.desired.Load().TablegroupId }
 
 // PgDataDir returns the PostgreSQL data directory. Effectively immutable.
-func (r *poolerRecord) PgDataDir() string { return r.desired.Load().PgDataDir }
+func (r *Record) PgDataDir() string { return r.desired.Load().PgDataDir }
 
 // Hostname returns the pooler's hostname. Effectively immutable.
-func (r *poolerRecord) Hostname() string { return r.desired.Load().Hostname }
+func (r *Record) Hostname() string { return r.desired.Load().Hostname }
 
 // Port returns the port advertised for the given named service (e.g.
 // "postgres", "grpc", "http", "pgbackrest"). Returns 0 if the name is not in
 // the port map.
-func (r *poolerRecord) Port(name string) int32 { return r.desired.Load().PortMap[name] }
+func (r *Record) Port(name string) int32 { return r.desired.Load().PortMap[name] }
 
 // Type returns the pooler's derived PoolerType label (see typeForState). It is
 // computed from lifecycle + routing_state, not read from the stored proto field:
 // PoolerType is a publish-only projection, set on the wire copy by
 // routingStateForPublish and never held as internal state.
-func (r *poolerRecord) Type() clustermetadatapb.PoolerType {
+func (r *Record) Type() clustermetadatapb.PoolerType {
 	m := r.desired.Load()
 	return typeForState(m.LifecycleStatus, m.RoutingState)
 }
 
 // ServingStatus returns the current serving status.
-func (r *poolerRecord) ServingStatus() clustermetadatapb.PoolerServingStatus {
+func (r *Record) ServingStatus() clustermetadatapb.PoolerServingStatus {
 	return r.desired.Load().ServingStatus
 }
 
 // RoutingState returns the pooler's recorded routing/HA advertisement, or nil if
 // this pooler is not currently the writable PRIMARY of its shard.
-func (r *poolerRecord) RoutingState() *clustermetadatapb.RoutingState {
+func (r *Record) RoutingState() *clustermetadatapb.RoutingState {
 	return r.desired.Load().RoutingState
 }
 
 // Snapshot returns a deep clone of the current desired state. Use this when
 // passing the record to code that requires a *Multipooler value and may
 // mutate it locally.
-func (r *poolerRecord) Snapshot() *clustermetadatapb.Multipooler {
+func (r *Record) Snapshot() *clustermetadatapb.Multipooler {
 	return proto.Clone(r.desired.Load()).(*clustermetadatapb.Multipooler)
 }
 
-// Mutate atomically applies fn to the current MutablePoolerRecordState
+// Mutate atomically applies fn to the current MutableState
 // and schedules an asynchronous publish. fn receives a struct populated
 // with the current values; any modifications it makes become the new
-// desired state. Fields not exposed in MutablePoolerRecordState (Id,
+// desired state. Fields not exposed in MutableState (Id,
 // ShardRef, PoolerDir, etc.) cannot be touched.
 //
 // ctx must carry an action lock (see actionlock.AssertActionLockHeld). The action lock
@@ -226,14 +228,14 @@ func (r *poolerRecord) Snapshot() *clustermetadatapb.Multipooler {
 // threaded through from the caller. Mutate returns the assertion error
 // without applying fn if the lock is not held.
 //
-// fn must not block or call back into poolerRecord; it should perform
+// fn must not block or call back into Record; it should perform
 // simple field assignments only.
 //
 // Returns an error (without applying fn) if the resulting state violates the
 // consistency invariant between Type and routing_state: a persisted routing_state
 // must be PRIMARY and pairs with Type == PRIMARY (see validateState). Callers must
 // keep the two fields in sync.
-func (r *poolerRecord) Mutate(ctx context.Context, fn func(*MutablePoolerRecordState)) error {
+func (r *Record) Mutate(ctx context.Context, fn func(*MutableState)) error {
 	if err := actionlock.AssertActionLockHeld(ctx); err != nil {
 		return err
 	}
@@ -249,14 +251,14 @@ func (r *poolerRecord) Mutate(ctx context.Context, fn func(*MutablePoolerRecordS
 }
 
 // applyMutation clones the current desired proto, hands a
-// MutablePoolerRecordState view to fn, then atomically stores the result with the
+// MutableState view to fn, then atomically stores the result with the
 // published PoolerType recomputed from the mutated lifecycle + routing state (see
 // typeForState). Caller is responsible for sequencing (action lock, publisher
 // state). It cannot fail: PoolerType is derived, so there is no cross-field
 // invariant to violate.
-func (r *poolerRecord) applyMutation(fn func(*MutablePoolerRecordState)) {
+func (r *Record) applyMutation(fn func(*MutableState)) {
 	current := r.desired.Load()
-	state := MutablePoolerRecordState{
+	state := MutableState{
 		ServingStatus:   current.ServingStatus,
 		LifecycleStatus: current.LifecycleStatus,
 		RoutingState:    current.RoutingState,
@@ -278,17 +280,6 @@ func typeForState(lifecycle *clustermetadatapb.PoolerLifecycle, routing *cluster
 		return clustermetadatapb.PoolerType_UNKNOWN
 	}
 	if routing.GetRole() == clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY {
-		return clustermetadatapb.PoolerType_PRIMARY
-	}
-	return clustermetadatapb.PoolerType_REPLICA
-}
-
-// poolerTypeFromRoutingRole projects a routing role onto the PoolerType label
-// (PRIMARY iff the writable primary, else REPLICA). Used at publish boundaries
-// that still emit the deprecated label — the Status RPC field and the backup
-// annotation — sourced directly from the routing role.
-func poolerTypeFromRoutingRole(role clustermetadatapb.RoutingRole) clustermetadatapb.PoolerType {
-	if role == clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY {
 		return clustermetadatapb.PoolerType_PRIMARY
 	}
 	return clustermetadatapb.PoolerType_REPLICA
@@ -334,7 +325,7 @@ func routingStateForPublish(m *clustermetadatapb.Multipooler) *clustermetadatapb
 // The publisher runs for the lifetime of the registration (until Unregister
 // is called). Manager open/close cycles (Pause/resume) do not affect it —
 // the topology entry continues to reflect Mutates throughout.
-func (r *poolerRecord) Register(parent context.Context, alarm func(string)) {
+func (r *Record) Register(parent context.Context, alarm func(string)) {
 	r.registerOnce.Do(func() {
 		// Start publisher.
 		ctx, cancel := context.WithCancel(parent)
@@ -375,7 +366,7 @@ func (r *poolerRecord) Register(parent context.Context, alarm func(string)) {
 // published state, and cancels the toporeg retry goroutine.
 //
 // finalize lets the caller stamp a shutdown state (e.g. Type=UNKNOWN,
-// ServingStatus=DISABLED). The callback receives a MutablePoolerRecordState
+// ServingStatus=DISABLED). The callback receives a MutableState
 // populated with current values; modifications become the new desired state.
 // Pass nil to just publish whatever the publisher hadn't yet written. The
 // record stays agnostic about what the shutdown state means — that's the
@@ -389,7 +380,7 @@ func (r *poolerRecord) Register(parent context.Context, alarm func(string)) {
 // a bad state.
 //
 // Safe to call on a record that was never Registered.
-func (r *poolerRecord) Unregister(ctx context.Context, finalize func(*MutablePoolerRecordState)) {
+func (r *Record) Unregister(ctx context.Context, finalize func(*MutableState)) {
 	r.publisherMu.Lock()
 	cancel := r.publisherCancel
 	r.publisherCancel = nil
@@ -415,7 +406,7 @@ func (r *poolerRecord) Unregister(ctx context.Context, finalize func(*MutablePoo
 // publishFinal writes the desired state once more if it differs from the last published one.
 // It does not hold the write lock past the write: Unregister next waits for the registration's retry
 // goroutine, which takes it.
-func (r *poolerRecord) publishFinal(ctx context.Context) {
+func (r *Record) publishFinal(ctx context.Context) {
 	if err := r.writeSem.Acquire(ctx, 1); err != nil {
 		r.logger.WarnContext(ctx, "final publish during Unregister skipped; topology may be stale",
 			"error", err)
@@ -441,7 +432,7 @@ func (r *poolerRecord) publishFinal(ctx context.Context) {
 }
 
 // runPublisher is the background loop. It exits when ctx is cancelled.
-func (r *poolerRecord) runPublisher(ctx context.Context) {
+func (r *Record) runPublisher(ctx context.Context) {
 	ticker := time.NewTicker(topoPublisherRetryInterval)
 	defer ticker.Stop()
 	r.publisherLoop(ctx, ticker.C)
@@ -449,7 +440,7 @@ func (r *poolerRecord) runPublisher(ctx context.Context) {
 
 // publisherLoop accepts an injectable ticker channel so tests can drive
 // retries without real clock time.
-func (r *poolerRecord) publisherLoop(ctx context.Context, tickC <-chan time.Time) {
+func (r *Record) publisherLoop(ctx context.Context, tickC <-chan time.Time) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -464,7 +455,7 @@ func (r *poolerRecord) publisherLoop(ctx context.Context, tickC <-chan time.Time
 
 // publishIfNeeded writes the desired state to etcd if it differs from the
 // last successfully published state. A no-op when state is already current.
-func (r *poolerRecord) publishIfNeeded(ctx context.Context) {
+func (r *Record) publishIfNeeded(ctx context.Context) {
 	if err := r.writeSem.Acquire(ctx, 1); err != nil {
 		return // ctx ended (shutdown); nothing to publish
 	}
@@ -511,7 +502,7 @@ func (r *poolerRecord) publishIfNeeded(ctx context.Context) {
 // replaced, for example after the cell's server addresses change, it
 // subscribes to the new one and checks the record once, because the new server
 // may not have it.
-func (r *poolerRecord) recoveryLoop(ctx context.Context) {
+func (r *Record) recoveryLoop(ctx context.Context) {
 	cell := r.Id().GetCell()
 	subscribe := retry.New(time.Second, 30*time.Second)
 	subscribed := false
@@ -549,7 +540,7 @@ func (r *poolerRecord) recoveryLoop(ctx context.Context) {
 
 // restoreWithBackoff runs restoreIfMissing until it gets a definite answer,
 // starting after a random delay and backing off between failed attempts.
-func (r *poolerRecord) restoreWithBackoff(ctx context.Context) {
+func (r *Record) restoreWithBackoff(ctx context.Context) {
 	backoff := retry.New(topoRecoveryBackoffBase, topoRecoveryBackoffMax, retry.WithInitialDelay())
 	for _, err := range backoff.Attempts(ctx) {
 		if err != nil {
@@ -570,7 +561,7 @@ func (r *poolerRecord) restoreWithBackoff(ctx context.Context) {
 // is only set after Unregister has cancelled the publisher and waited for it,
 // so the guard is defense in depth against a future path that sets it while the
 // publisher runs. The real fence is Unregister's cancel-then-wait on ctx.
-func (r *poolerRecord) restoreIfMissing(ctx context.Context) (done bool) {
+func (r *Record) restoreIfMissing(ctx context.Context) (done bool) {
 	desired := r.desired.Load()
 	if desired == nil ||
 		desired.LifecycleStatus.GetStatus() == clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_SHUTDOWN {

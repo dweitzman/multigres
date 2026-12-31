@@ -34,6 +34,7 @@ import (
 	"github.com/multigres/multigres/go/services/multipooler/internal/connpoolmanager"
 	"github.com/multigres/multigres/go/services/multipooler/internal/executor/mock"
 	"github.com/multigres/multigres/go/services/multipooler/internal/heartbeat"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 	"github.com/multigres/multigres/go/test/utils"
 	"github.com/multigres/multigres/go/tools/viperutil"
@@ -819,7 +820,7 @@ func TestNewMultipoolerManagerRefusesAnUnknownLeadershipMode(t *testing.T) {
 }
 
 // TestPause_PreservesPublisher verifies that Pause/resume does not stop the
-// poolerRecord's publisher — the topology entry continues to reflect state
+// poolerrecord.Record's publisher — the topology entry continues to reflect state
 // changes throughout. (Pause is conceptually "stop serving queries", not
 // "stop participating in cluster topology".)
 func TestPause_PreservesPublisher(t *testing.T) {
@@ -875,7 +876,7 @@ func TestPause_PreservesPublisher(t *testing.T) {
 
 	// Mutate to PRIMARY while paused. The publisher should still pick this
 	// up and reflect it in topology.
-	require.NoError(t, pm.record.Mutate(lockCtx, func(s *MutablePoolerRecordState) {
+	require.NoError(t, pm.record.Mutate(lockCtx, func(s *poolerrecord.MutableState) {
 		// A PRIMARY must carry a self-leadership observation naming itself.
 		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 	}))

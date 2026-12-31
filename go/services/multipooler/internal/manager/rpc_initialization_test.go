@@ -30,6 +30,7 @@ import (
 	"github.com/multigres/multigres/go/common/constants"
 	"github.com/multigres/multigres/go/common/topoclient/memorytopo"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
@@ -267,7 +268,7 @@ func newRemedialActionTestManager(t *testing.T, multipooler *clustermetadatapb.M
 	ts, _ := memorytopo.NewServerAndFactory(ctx, "zone1")
 	t.Cleanup(func() { ts.Close() })
 	require.NoError(t, ts.CreateMultipooler(ctx, multipooler))
-	record, err := newPoolerRecord(slog.Default(), ts, multipooler)
+	record, err := poolerrecord.New(slog.Default(), ts, multipooler)
 	require.NoError(t, err)
 	// Default the recorded service identity to this pooler unless an option
 	// overrode it, so the promises default is rooted at the right ID.

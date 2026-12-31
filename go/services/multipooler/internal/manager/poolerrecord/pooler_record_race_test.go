@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package manager
+package poolerrecord
 
 import (
 	"context"
@@ -73,7 +73,7 @@ func TestPoolerRecord_RegistrationDoesNotRaceThePublisher(t *testing.T) {
 
 		starting := previous
 		starting.ServingStatus = clustermetadatapb.PoolerServingStatus_DISABLED
-		r, err := newPoolerRecord(slog.New(slog.DiscardHandler), ts, starting)
+		r, err := New(slog.New(slog.DiscardHandler), ts, starting)
 		require.NoError(t, err)
 		lockedCtx := newActionLockedCtx(t)
 
@@ -81,7 +81,7 @@ func TestPoolerRecord_RegistrationDoesNotRaceThePublisher(t *testing.T) {
 		// registration has read its state, and the publisher has a change to write.
 		go func() {
 			time.Sleep(500 * time.Microsecond)
-			_ = r.Mutate(lockedCtx, func(s *MutablePoolerRecordState) {
+			_ = r.Mutate(lockedCtx, func(s *MutableState) {
 				s.ServingStatus = clustermetadatapb.PoolerServingStatus_SERVING
 			})
 		}()

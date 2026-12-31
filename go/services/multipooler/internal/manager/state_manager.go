@@ -28,6 +28,7 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	mtrpcpb "github.com/multigres/multigres/go/pb/mtrpc"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 	"github.com/multigres/multigres/go/services/multipooler/internal/servingstate"
 )
@@ -55,7 +56,7 @@ type StateAware interface {
 
 // StateManager coordinates serving state transitions across components.
 //
-// The current state lives in the poolerRecord (Type and ServingStatus),
+// The current state lives in the poolerrecord.Record (Type and ServingStatus),
 // which is the source of truth for topology.
 //
 // On Mutate, the manager fans out OnStateChange to all registered components
@@ -72,12 +73,12 @@ type StateManager struct {
 	// is the exclusive caller of record.Mutate for Type/ServingStatus.
 	//
 	// TODO: move serving status (and lifecycle status) ownership into the
-	// StateManager so the poolerRecord becomes a pure reflection of effective
+	// StateManager so the poolerrecord.Record becomes a pure reflection of effective
 	// state rather than its source of truth — the record would register as a
 	// StateAware sink and republish in the background, and nothing in multipooler
 	// would read pm.record.* for a decision. Routing role already works this way
 	// (derived here, not stored); serving/lifecycle are the remaining SoT to flip.
-	record *poolerRecord
+	record *poolerrecord.Record
 
 	// pgMode is the physical postgres recovery mode (see PostgresMode), fed by the
 	// postgres monitor via Mutate's PostgresMode field. Guarded by mu.
@@ -172,7 +173,7 @@ func (ssm *StateManager) RoutingState() *clustermetadatapb.RoutingState {
 // the cached recovery state to derive the routing role / write-safety live.
 func NewStateManager(
 	logger *slog.Logger,
-	record *poolerRecord,
+	record *poolerrecord.Record,
 	consensusStatus func() *clustermetadatapb.ConsensusStatus,
 	components ...StateAware,
 ) *StateManager {
@@ -307,7 +308,7 @@ func (ssm *StateManager) Unregister(component StateAware) {
 // live: a replica's highest-intended-rule bump should reach subscribers even with
 // the role unchanged (the gateway uses it to spot a stale routing primary). The
 // extra etcd churn this could cause is absorbed at the publish boundary —
-// routingStateForPublish drops a replica's routing_state, so successive replica
+// The poolerrecord package drops a replica's routing_state, so successive replica
 // states dedup to an identical published form. Re-notifying transition-style
 // components (query server, heartbeat) on a rule-only bump is idempotent: they
 // gate on role + serving.
@@ -377,7 +378,7 @@ func (s *servingStateMutation) applyHold(hold servingstate.ServingHold) {
 }
 
 // Mutate applies fn to the current state, fans the resulting effective state out
-// to all components, and persists any topology-backed change to the poolerRecord.
+// to all components, and persists any topology-backed change to the poolerrecord.Record.
 // fn may change any subset of fields and read the previous values; fields it
 // leaves alone are preserved.
 //
@@ -387,7 +388,7 @@ func (s *servingStateMutation) applyHold(hold servingstate.ServingHold) {
 // fanning out, so a caller without the lock cannot half-transition the components
 // and only fail later at record.Mutate.
 //
-// PoolerType is derived from the leadership observation, and the poolerRecord
+// PoolerType is derived from the leadership observation, and the poolerrecord.Record
 // enforces the Type ⇔ SelfLeadership invariant.
 //
 // A transition that makes this pooler a serving primary first runs the
@@ -461,15 +462,15 @@ func (ssm *StateManager) Mutate(ctx context.Context, fn func(s *servingStateMuta
 	// Project the full routing state onto the topology record. The record holds
 	// the whole routing state (role + rule, replicas included); PoolerType is
 	// derived from it at publish and only the writable PRIMARY's routing_state
-	// reaches etcd (the publisher drops it for replicas — see routingStateForPublish).
+	// reaches etcd (the publisher drops it for replicas — see routingStateForPublish in poolerrecord).
 	// Write only when the routing state or serving status actually differs.
 	//
-	// TODO: this record projection could itself be a StateAware — give poolerRecord
+	// TODO: this record projection could itself be a StateAware — give poolerrecord.Record
 	// an OnStateChange(State) that projects the routing state and register it as a
 	// component, so Mutate just fans out and owns no special-case record write.
 	routingProto := target.Routing.ToProto()
 	if !proto.Equal(routingProto, ssm.record.RoutingState()) || next.ServingStatus != cur.ServingStatus {
-		if err := ssm.record.Mutate(ctx, func(s *MutablePoolerRecordState) {
+		if err := ssm.record.Mutate(ctx, func(s *poolerrecord.MutableState) {
 			s.RoutingState = routingProto
 			s.ServingStatus = next.ServingStatus
 		}); err != nil {
@@ -601,7 +602,7 @@ func (ssm *StateManager) Recalc(ctx context.Context) error {
 // becoming PRIMARY as a new primary, or looks up the primary pooler of a
 // shard) does not see a role change with every blip of the backend.
 func (ssm *StateManager) deriveRoutingState(mode pgmode.Mode, cs *clustermetadatapb.ConsensusStatus) servingstate.RoutingState {
-	if ssm.record.unmanaged() {
+	if ssm.record.Unmanaged() {
 		return servingstate.RoutingState{Role: servingstate.RoutingRolePrimary}
 	}
 	return deriveRoutingState(mode, cs)

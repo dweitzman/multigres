@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 )
 
 // pgctld.Stop is escalated through these modes in order. Each mode gets its
@@ -94,7 +95,7 @@ func (pm *MultipoolerManager) GracefulShutdown(ctx context.Context) {
 	// LIFECYCLE_SHUTDOWN written by StopTopoRegistration. The Mutate
 	// schedules an async publish; a transient publish failure is recovered
 	// by the publisher's 30 s retry tick.
-	if err := pm.record.Mutate(lockCtx, func(s *MutablePoolerRecordState) {
+	if err := pm.record.Mutate(lockCtx, func(s *poolerrecord.MutableState) {
 		s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{
 			Status:  clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_STOPPING,
 			Reason:  "shutting down",

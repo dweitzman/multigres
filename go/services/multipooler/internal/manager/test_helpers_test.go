@@ -15,33 +15,91 @@
 package manager
 
 import (
+	"bytes"
+	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/multigres/multigres/go/common/topoclient"
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 )
 
-// newRecordFromProto returns a poolerRecord backed by a no-op topo store,
+// newRecordFromProto returns a poolerrecord.Record with no topo store,
 // suitable for tests that need a manager constructed via struct literal. It
 // panics if the seed violates the record invariant — test protos are
 // programmer-supplied, so a violation is a test bug, not a runtime condition.
-func newRecordFromProto(mp *clustermetadatapb.Multipooler) *poolerRecord {
-	r, err := newPoolerRecord(newTestLogger(), &fakeTopoStore{}, mp)
+func newRecordFromProto(mp *clustermetadatapb.Multipooler) *poolerrecord.Record {
+	r, err := poolerrecord.New(newTestLogger(), nil, mp)
 	if err != nil {
 		panic(err)
 	}
 	return r
 }
 
-// mustNewPoolerRecord builds a poolerRecord and fails the test if the seed
-// violates the record invariant. Use from tests that supply their own topo
-// store and need to inspect it.
-func mustNewPoolerRecord(t *testing.T, ts poolerTopoStore, mp *clustermetadatapb.Multipooler) *poolerRecord {
+// publishRecord writes the record's current state to its topo store before it
+// returns: Unregister makes a final synchronous publish. Call it once per record.
+func publishRecord(t *testing.T, r *poolerrecord.Record) {
 	t.Helper()
-	r, err := newPoolerRecord(newTestLogger(), ts, mp)
+	r.Register(t.Context(), func(string) {})
+	r.Unregister(t.Context(), nil)
+}
+
+// captureTopo keeps the last record published to it.
+type captureTopo struct {
+	topoclient.Store
+	published *clustermetadatapb.Multipooler
+}
+
+func (c *captureTopo) RegisterMultipooler(_ context.Context, mp *clustermetadatapb.Multipooler, _ bool) error {
+	c.published = mp
+	return nil
+}
+
+func (c *captureTopo) ConnRecoveries(context.Context, string) (<-chan struct{}, error) {
+	return nil, nil
+}
+
+// publishedForm returns what the topology would hold once mp is published.
+func publishedForm(t *testing.T, mp *clustermetadatapb.Multipooler) *clustermetadatapb.Multipooler {
+	t.Helper()
+	ts := &captureTopo{}
+	r, err := poolerrecord.New(newTestLogger(), ts, mp)
 	require.NoError(t, err)
-	return r
+	publishRecord(t, r)
+	return ts.published
+}
+
+// newActionLockedCtx returns a context that satisfies actionlock.AssertActionLockHeld,
+// and releases the lock automatically when the test ends.
+func newActionLockedCtx(t *testing.T) context.Context {
+	t.Helper()
+	al := actionlock.NewActionLock()
+	ctx, err := al.Acquire(t.Context(), "test")
+	require.NoError(t, err)
+	t.Cleanup(func() { al.Release(ctx) })
+	return ctx
+}
+
+// syncBuffer is a bytes.Buffer that is safe to read while a logger writes to it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // setPoolerTypeForTest mutates the pooler type on the manager's record while
@@ -52,7 +110,7 @@ func setPoolerTypeForTest(t *testing.T, pm *MultipoolerManager, poolerType clust
 	ctx, err := pm.actionLock.Acquire(t.Context(), "test-set-type")
 	require.NoError(t, err)
 	defer pm.actionLock.Release(ctx)
-	require.NoError(t, pm.record.Mutate(ctx, func(s *MutablePoolerRecordState) {
+	require.NoError(t, pm.record.Mutate(ctx, func(s *poolerrecord.MutableState) {
 		// Type is derived from routing_state: a PRIMARY carries a PRIMARY
 		// routing_state, any other type carries none.
 		if poolerType == clustermetadatapb.PoolerType_PRIMARY {

@@ -41,6 +41,7 @@ import (
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
 	backupengine "github.com/multigres/multigres/go/services/multipooler/internal/manager/backup"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/migration"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 	"github.com/multigres/multigres/go/services/multipooler/internal/poolerserver"
@@ -75,8 +76,16 @@ const (
 )
 
 // MultipoolerManager manages the pooler lifecycle and PostgreSQL operations.
-// New feature state belongs in a component the manager holds, not in fields here;
-// see doc.go.
+//
+// Don't add feature state here. The manager should own only the pooler's
+// lifecycle, the action lock, and the components it delegates to; many of its
+// fields predate this rule. Give new state its own type, preferably in its own
+// subpackage, that:
+//   - guards its state with its own lock or atomics, not mu. The action lock
+//     decides which action may run; it doesn't replace that.
+//   - takes only what it needs, not a pointer to MultipoolerManager.
+//
+// Examples: consensus.ConsensusManager, backup.Engine, poolerrecord.Record.
 type MultipoolerManager struct {
 	logger     *slog.Logger
 	metrics    *managerMetrics
@@ -125,7 +134,7 @@ type MultipoolerManager struct {
 	// exclusively written through record.Mutate (today only by StateManager);
 	// the remaining fields are immutable after construction and exposed via
 	// typed accessors that read without locking.
-	record       *poolerRecord
+	record       *poolerrecord.Record
 	state        ManagerState
 	stateError   error
 	consensusMgr *consensus.ConsensusManager
@@ -401,7 +410,7 @@ func newMultipoolerManager(logger *slog.Logger, multipooler *clustermetadatapb.M
 		return nil, mterrors.Wrap(err, "invalid tablegroup/shard")
 	}
 
-	record, err := newPoolerRecord(logger, config.TopoClient, multipooler)
+	record, err := poolerrecord.New(logger, config.TopoClient, multipooler)
 	if err != nil {
 		return nil, mterrors.Wrap(err, "invalid initial pooler record")
 	}
@@ -650,7 +659,7 @@ func (pm *MultipoolerManager) Open(ctx context.Context) {
 // IsUnmanaged reports whether this pooler fronts an external PostgreSQL. The
 // mode is immutable for the lifetime of the process.
 func (pm *MultipoolerManager) IsUnmanaged() bool {
-	return pm.record.unmanaged()
+	return pm.record.Unmanaged()
 }
 
 // openLocked is the shared implementation of Open and Pause's resume. It
@@ -2133,7 +2142,7 @@ func (pm *MultipoolerManager) StartTopoRegistration(alarm func(string)) {
 // publisher before applying the finalize callback, so no other goroutine
 // can publish over our shutdown state regardless of locking.
 func (pm *MultipoolerManager) StopTopoRegistration(ctx context.Context) {
-	pm.record.Unregister(ctx, func(s *MutablePoolerRecordState) {
+	pm.record.Unregister(ctx, func(s *poolerrecord.MutableState) {
 		s.RoutingState = nil
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_DISABLED
 		s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{

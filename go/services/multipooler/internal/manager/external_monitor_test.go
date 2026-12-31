@@ -98,7 +98,7 @@ func TestExternalReadinessFailsClosedAndRecovers(t *testing.T) {
 func TestAnExternalPoolerIsActiveAndPublishedAsServingPrimaryWhenReady(t *testing.T) {
 	pm, qs := newExternalMonitorManager(t)
 	// As published: the record the topology holds, not only the one in memory.
-	published := func() *clustermetadatapb.Multipooler { return routingStateForPublish(pm.record.Snapshot()) }
+	published := func() *clustermetadatapb.Multipooler { return publishedForm(t, pm.record.Snapshot()) }
 	lifecycle := func() clustermetadatapb.PoolerLifecycleStatus {
 		return pm.record.Snapshot().GetLifecycleStatus().GetStatus()
 	}
@@ -163,7 +163,7 @@ func TestABackendThatIsDownLeavesTheRoutingRolePrimary(t *testing.T) {
 	pm, qs := newExternalMonitorManager(t)
 	rec := &recordingComponent{}
 	pm.stateManager.Register(rec)
-	published := func() *clustermetadatapb.Multipooler { return routingStateForPublish(pm.record.Snapshot()) }
+	published := func() *clustermetadatapb.Multipooler { return publishedForm(t, pm.record.Snapshot()) }
 
 	for _, step := range []struct {
 		name    string

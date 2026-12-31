@@ -112,14 +112,14 @@ func disallowDirectProcessTermination(m dsl.Matcher) {
 }
 
 // onlyPoolerRecordPublishesMultipooler enforces that the multipooler
-// service's poolerRecord is the single writer of Multipooler topology
+// service's poolerrecord.Record is the single writer of Multipooler topology
 // entries via RegisterMultipooler. The record routes writes through the
 // eventually-consistent Mutate → publisher pipeline; any other caller
 // would bypass that pipeline, splitting write paths and risking state
 // divergence between in-memory desired state and what etcd shows.
 //
 // Excluded:
-//   - go/services/multipooler/manager/pooler_record.go: the one legal
+//   - the poolerrecord package's pooler_record.go: the one legal
 //     production caller (the publisher loop and the final-publish path
 //     inside Unregister).
 //   - test files (*_test.go): tests construct topology fixtures via
@@ -132,7 +132,7 @@ func onlyPoolerRecordPublishesMultipooler(m dsl.Matcher) {
 			!m.File().Name.Matches(`pooler_record\.go$`) &&
 				!m.File().Name.Matches(`_test\.go$`) &&
 				!m.File().PkgPath.Matches(`/common/topoclient`)).
-		Report("RegisterMultipooler must only be called from poolerRecord; route writes through pm.record.Mutate so they flow through the publisher (eventually-consistent + bounded retry)")
+		Report("RegisterMultipooler must only be called from poolerrecord.Record; route writes through pm.record.Mutate so they flow through the publisher (eventually-consistent + bounded retry)")
 }
 
 // disallowDirectPgctldStopInTests prevents test code from calling pgctld Stop() directly

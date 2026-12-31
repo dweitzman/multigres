@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package manager
+package poolerrecord
 
 import (
 	"bytes"
@@ -36,7 +36,7 @@ import (
 	"github.com/multigres/multigres/go/tools/testpoll"
 )
 
-// fakeTopoStore is a minimal poolerTopoStore for testing.
+// fakeTopoStore is a minimal topoStore for testing.
 type fakeTopoStore struct {
 	attempts     atomic.Int32 // incremented on every RegisterMultipooler call, success or failure
 	calls        atomic.Int32 // incremented only on successful Register calls
@@ -216,6 +216,14 @@ func newTestPoolerProto(poolerType clustermetadatapb.PoolerType, status clusterm
 	return mp
 }
 
+// mustNewRecord builds a Record on the given topo store.
+func mustNewRecord(t *testing.T, ts topoStore, mp *clustermetadatapb.Multipooler) *Record {
+	t.Helper()
+	r, err := New(slog.New(slog.DiscardHandler), ts, mp)
+	require.NoError(t, err)
+	return r
+}
+
 // newActionLockedCtx returns a context that satisfies actionlock.AssertActionLockHeld,
 // and releases the lock automatically when the test ends.
 func newActionLockedCtx(t *testing.T) context.Context {
@@ -231,7 +239,7 @@ func newActionLockedCtx(t *testing.T) context.Context {
 
 func TestPoolerRecord_PublishIfNeeded_WritesOnFirstCall(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	r.publishIfNeeded(t.Context())
 
@@ -244,7 +252,7 @@ func TestPoolerRecord_PublishIfNeeded_WritesOnFirstCall(t *testing.T) {
 
 func TestPoolerRecord_PublishIfNeeded_NoopWhenStateUnchanged(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	r.publishIfNeeded(t.Context())
 	require.Equal(t, int32(1), ts.calls.Load())
@@ -256,13 +264,13 @@ func TestPoolerRecord_PublishIfNeeded_NoopWhenStateUnchanged(t *testing.T) {
 
 func TestPoolerRecord_PublishIfNeeded_WritesOnStateChange(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	r.publishIfNeeded(t.Context())
 	require.Equal(t, int32(1), ts.calls.Load())
 
-	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
-		s.RoutingState = primaryObs()
+	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
+		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 	}))
 	r.publishIfNeeded(t.Context())
 	assert.Equal(t, int32(2), ts.calls.Load())
@@ -275,7 +283,7 @@ func TestPoolerRecord_PublishIfNeeded_WritesOnStateChange(t *testing.T) {
 func TestPoolerRecord_PublishIfNeeded_RetriesAfterFailure(t *testing.T) {
 	ts := &fakeTopoStore{}
 	ts.setError(errors.New("etcd unavailable"))
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
 	// First attempt fails.
 	r.publishIfNeeded(t.Context())
@@ -291,10 +299,10 @@ func TestPoolerRecord_PublishIfNeeded_RetriesAfterFailure(t *testing.T) {
 
 func TestPoolerRecord_Mutate_UpdatesDesiredAndSchedulesPublish(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
-	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
-		s.RoutingState = primaryObs()
+	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
+		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_SERVING
 	}))
 
@@ -311,10 +319,10 @@ func TestPoolerRecord_Mutate_UpdatesDesiredAndSchedulesPublish(t *testing.T) {
 
 func TestPoolerRecord_Mutate_RequiresActionLock(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
-	err := r.Mutate(t.Context(), func(s *MutablePoolerRecordState) {
-		s.RoutingState = primaryObs()
+	err := r.Mutate(t.Context(), func(s *MutableState) {
+		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 	})
 	require.Error(t, err)
 
@@ -324,18 +332,18 @@ func TestPoolerRecord_Mutate_RequiresActionLock(t *testing.T) {
 
 func TestPoolerRecord_Mutate_CoalescesPendingWakeups(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
 	// Three back-to-back mutations with no consumer of the wakeup channel.
 	// The size-1 buffer must absorb them without blocking.
 	ctx := newActionLockedCtx(t)
-	require.NoError(t, r.Mutate(ctx, func(s *MutablePoolerRecordState) {
+	require.NoError(t, r.Mutate(ctx, func(s *MutableState) {
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_SERVING
 	}))
-	require.NoError(t, r.Mutate(ctx, func(s *MutablePoolerRecordState) {
-		s.RoutingState = primaryObs()
+	require.NoError(t, r.Mutate(ctx, func(s *MutableState) {
+		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 	}))
-	require.NoError(t, r.Mutate(ctx, func(s *MutablePoolerRecordState) {
+	require.NoError(t, r.Mutate(ctx, func(s *MutableState) {
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_DISABLED
 	}))
 
@@ -362,7 +370,7 @@ func TestPoolerRecord_Mutate_CoalescesPendingWakeups(t *testing.T) {
 
 func TestPoolerRecord_Snapshot_ReturnsClone(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	snap := r.Snapshot()
 	snap.Type = clustermetadatapb.PoolerType_REPLICA
@@ -380,7 +388,7 @@ func TestPoolerRecord_ImmutableAccessors(t *testing.T) {
 	initial.PortMap = map[string]int32{"grpc": 15300, "postgres": 5432}
 	initial.ShardRef = &clustermetadatapb.ShardRef{Database: "db", TableGroup: "tg", Shard: "0"}
 
-	r := mustNewPoolerRecord(t, ts, initial)
+	r := mustNewRecord(t, ts, initial)
 
 	assert.Equal(t, "/tmp/pooler", r.PoolerDir())
 	assert.Equal(t, "/tmp/pgdata", r.PgDataDir())
@@ -400,15 +408,15 @@ func TestPoolerRecord_ImmutableAccessors(t *testing.T) {
 // triggers an immediate write without waiting for a ticker tick.
 func TestPoolerRecord_WakeupTriggersImmediatePublish(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
 	tickC := make(chan time.Time)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go r.publisherLoop(ctx, tickC)
 
-	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
-		s.RoutingState = primaryObs()
+	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
+		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_SERVING
 	}))
 
@@ -427,14 +435,14 @@ func TestPoolerRecord_WakeupTriggersImmediatePublish(t *testing.T) {
 func TestPoolerRecord_TickerDrivesRetry(t *testing.T) {
 	ts := &fakeTopoStore{}
 	ts.setError(errors.New("etcd unavailable"))
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
 	tickC := make(chan time.Time)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	go r.publisherLoop(ctx, tickC)
 
-	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
+	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_SERVING
 	}))
 
@@ -455,7 +463,7 @@ func TestPoolerRecord_TickerDrivesRetry(t *testing.T) {
 
 func TestPoolerRecord_PublisherLoop_ExitsOnContextCancel(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 
 	tickC := make(chan time.Time)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -481,7 +489,7 @@ func TestPoolerRecord_PublisherLoop_ExitsOnContextCancel(t *testing.T) {
 // it's the caller's finalize callback that stamps the shutdown type.
 func TestPoolerRecord_RegisterAndUnregister(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	r.Register(t.Context(), func(string) {})
 
@@ -493,7 +501,7 @@ func TestPoolerRecord_RegisterAndUnregister(t *testing.T) {
 	// Mirror the production shutdown finalize (StopTopoRegistration): a leader
 	// stepping down clears its routing_state and marks the lifecycle SHUTDOWN, so
 	// the published Type derives to UNKNOWN.
-	r.Unregister(t.Context(), func(s *MutablePoolerRecordState) {
+	r.Unregister(t.Context(), func(s *MutableState) {
 		s.RoutingState = nil
 		s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{Status: clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_SHUTDOWN}
 		s.ServingStatus = clustermetadatapb.PoolerServingStatus_DISABLED
@@ -511,10 +519,10 @@ func TestPoolerRecord_RegisterAndUnregister(t *testing.T) {
 // apply the shutdown state.
 func TestPoolerRecord_Unregister_NeverRegistered(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	finalized := false
-	r.Unregister(t.Context(), func(*MutablePoolerRecordState) { finalized = true })
+	r.Unregister(t.Context(), func(*MutableState) { finalized = true })
 
 	assert.False(t, finalized, "the shutdown state is not applied to a record that was never registered")
 	assert.Zero(t, ts.attempts.Load(), "nothing is written to the topology")
@@ -526,12 +534,12 @@ func TestPoolerRecord_Unregister_NeverRegistered(t *testing.T) {
 // publishes any state the caller wrote via Mutate beforehand.
 func TestPoolerRecord_Unregister_NoFinalize(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_DISABLED))
 	r.Register(t.Context(), func(string) {})
 
 	// Mutate to PRIMARY before Unregister.
-	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
-		s.RoutingState = primaryObs()
+	require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
+		s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 	}))
 
 	r.Unregister(t.Context(), nil)
@@ -547,9 +555,9 @@ func TestPoolerRecord_Unregister_NoFinalize(t *testing.T) {
 // clearing it publishes REPLICA; a SHUTDOWN lifecycle publishes UNKNOWN.
 func TestPoolerRecord_DerivesTypeFromRoutingState(t *testing.T) {
 	t.Run("routing_state PRIMARY publishes Type PRIMARY", func(t *testing.T) {
-		r := mustNewPoolerRecord(t, &fakeTopoStore{}, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
-		require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
-			s.RoutingState = primaryObs()
+		r := mustNewRecord(t, &fakeTopoStore{}, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+		require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
+			s.RoutingState = &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
 		}))
 		assert.Equal(t, clustermetadatapb.PoolerType_PRIMARY, r.Type())
 		require.NotNil(t, r.RoutingState())
@@ -557,8 +565,8 @@ func TestPoolerRecord_DerivesTypeFromRoutingState(t *testing.T) {
 	})
 
 	t.Run("no routing_state publishes Type REPLICA", func(t *testing.T) {
-		r := mustNewPoolerRecord(t, &fakeTopoStore{}, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
-		require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
+		r := mustNewRecord(t, &fakeTopoStore{}, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+		require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
 			s.RoutingState = nil
 		}))
 		assert.Equal(t, clustermetadatapb.PoolerType_REPLICA, r.Type())
@@ -566,8 +574,8 @@ func TestPoolerRecord_DerivesTypeFromRoutingState(t *testing.T) {
 	})
 
 	t.Run("SHUTDOWN lifecycle publishes Type UNKNOWN", func(t *testing.T) {
-		r := mustNewPoolerRecord(t, &fakeTopoStore{}, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
-		require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutablePoolerRecordState) {
+		r := mustNewRecord(t, &fakeTopoStore{}, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+		require.NoError(t, r.Mutate(newActionLockedCtx(t), func(s *MutableState) {
 			s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{Status: clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_SHUTDOWN}
 		}))
 		assert.Equal(t, clustermetadatapb.PoolerType_UNKNOWN, r.Type())
@@ -579,7 +587,7 @@ func TestPoolerRecord_DerivesTypeFromRoutingState(t *testing.T) {
 // startRecoveryLoop runs the recovery loop with a near-zero backoff and waits
 // until it has subscribed to the connection, so a recovery fired afterwards is
 // never missed.
-func startRecoveryLoop(t *testing.T, r *poolerRecord, ts *fakeTopoStore) {
+func startRecoveryLoop(t *testing.T, r *Record, ts *fakeTopoStore) {
 	t.Helper()
 	base, maxDelay := topoRecoveryBackoffBase, topoRecoveryBackoffMax
 	topoRecoveryBackoffBase, topoRecoveryBackoffMax = time.Millisecond, 5*time.Millisecond
@@ -597,7 +605,7 @@ func startRecoveryLoop(t *testing.T, r *poolerRecord, ts *fakeTopoStore) {
 	require.Eventually(t, func() bool { return ts.subscriptionCount() == 1 }, time.Second, time.Millisecond)
 }
 
-func publishedRecord(t *testing.T, ts *fakeTopoStore, r *poolerRecord) {
+func publishedRecord(t *testing.T, ts *fakeTopoStore, r *Record) {
 	t.Helper()
 	r.publishIfNeeded(t.Context())
 	require.NotNil(t, ts.stored())
@@ -605,7 +613,7 @@ func publishedRecord(t *testing.T, ts *fakeTopoStore, r *poolerRecord) {
 
 func TestPoolerRecord_Recovery_RecreatesWipedRecord(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
@@ -623,7 +631,7 @@ func TestPoolerRecord_Recovery_RecreatesWipedRecord(t *testing.T) {
 // touches the topology server, however long the record stays missing.
 func TestPoolerRecord_NoRestoreWithoutRecovery(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 	tickC := make(chan time.Time)
@@ -640,7 +648,7 @@ func TestPoolerRecord_NoRestoreWithoutRecovery(t *testing.T) {
 
 func TestPoolerRecord_Recovery_LeavesExistingRecordUntouched(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
@@ -655,7 +663,7 @@ func TestPoolerRecord_Recovery_LeavesExistingRecordUntouched(t *testing.T) {
 
 func TestPoolerRecord_Recovery_ToleratesNodeExistsOnCreate(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
@@ -672,7 +680,7 @@ func TestPoolerRecord_Recovery_ToleratesNodeExistsOnCreate(t *testing.T) {
 
 func TestPoolerRecord_Recovery_RetriesFailedCheck(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
@@ -689,7 +697,7 @@ func TestPoolerRecord_Recovery_MissingCellIsReportedAndRetried(t *testing.T) {
 	ts := &fakeTopoStore{}
 	logs := &syncBuffer{}
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	r, err := newPoolerRecord(logger, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r, err := New(logger, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	require.NoError(t, err)
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
@@ -733,7 +741,7 @@ func (b *syncBuffer) String() string {
 
 func TestPoolerRecord_Recovery_FollowsReplacedConnection(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
@@ -752,11 +760,11 @@ func TestPoolerRecord_Recovery_FollowsReplacedConnection(t *testing.T) {
 
 func TestPoolerRecord_Recovery_DoesNotRestoreWhenShuttingDown(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
-	r.applyMutation(func(s *MutablePoolerRecordState) {
+	r.applyMutation(func(s *MutableState) {
 		s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{Status: clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_SHUTDOWN}
 	})
 	r.publishIfNeeded(t.Context())
@@ -768,7 +776,7 @@ func TestPoolerRecord_Recovery_DoesNotRestoreWhenShuttingDown(t *testing.T) {
 
 func TestPoolerRecord_NoRestoreAfterUnregister(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	r.Register(t.Context(), func(string) {})
 	require.Eventually(t, func() bool { return ts.calls.Load() >= 1 && ts.subscriptionCount() >= 1 }, time.Second, time.Millisecond)
 
@@ -782,7 +790,7 @@ func TestPoolerRecord_NoRestoreAfterUnregister(t *testing.T) {
 // The newer-registration fence for this record lives in the operator and orch writers (MUL-1536); the pooler must not race them.
 func TestPoolerRecord_Recovery_LeavesOperatorMarkedShutdownRecordUntouched(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_REPLICA, clustermetadatapb.PoolerServingStatus_SERVING))
 	publishedRecord(t, ts, r)
 	startRecoveryLoop(t, r, ts)
 
@@ -802,7 +810,7 @@ func TestPoolerRecord_Recovery_LeavesOperatorMarkedShutdownRecordUntouched(t *te
 // holder and then writing with an expired context.
 func TestPoolerRecord_LockWrite_HonorsContext(t *testing.T) {
 	ts := &fakeTopoStore{}
-	r := mustNewPoolerRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
+	r := mustNewRecord(t, ts, newTestPoolerProto(clustermetadatapb.PoolerType_PRIMARY, clustermetadatapb.PoolerServingStatus_SERVING))
 
 	require.NoError(t, r.writeSem.Acquire(t.Context(), 1))
 

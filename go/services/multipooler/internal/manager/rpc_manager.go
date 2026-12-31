@@ -1525,3 +1525,14 @@ func (pm *MultipoolerManager) fixPgBackRestPaths(ctx context.Context) error {
 		return updated, updated != content
 	})
 }
+
+// poolerTypeFromRoutingRole projects a routing role onto the PoolerType label
+// (PRIMARY iff the writable primary, else REPLICA). Used at publish boundaries
+// that still emit the deprecated label — the Status RPC field and the backup
+// annotation — sourced directly from the routing role.
+func poolerTypeFromRoutingRole(role clustermetadatapb.RoutingRole) clustermetadatapb.PoolerType {
+	if role == clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY {
+		return clustermetadatapb.PoolerType_PRIMARY
+	}
+	return clustermetadatapb.PoolerType_REPLICA
+}

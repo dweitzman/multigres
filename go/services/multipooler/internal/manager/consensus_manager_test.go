@@ -26,6 +26,7 @@ import (
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/actionlock"
 	"github.com/multigres/multigres/go/services/multipooler/internal/manager/consensus"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 	"github.com/multigres/multigres/go/services/multipooler/internal/poolerserver"
 	"github.com/multigres/multigres/go/services/multipooler/internal/servingstate"
@@ -100,7 +101,7 @@ func NewMultipoolerManagerForTesting(t *testing.T, logger *slog.Logger, mp *clus
 // only sets what it cares about via the with* options.
 type testManagerConfig struct {
 	serviceID            *clustermetadatapb.ID
-	record               *poolerRecord
+	record               *poolerrecord.Record
 	promises             *consensus.ConsensusPromises
 	rules                consensus.RuleStorer
 	replicationPrimary   *clustermetadatapb.ReplicationPrimary
@@ -122,7 +123,7 @@ func withStaticLeader() testManagerOption {
 	return func(c *testManagerConfig) { c.staticLeader = true }
 }
 
-func withRecord(record *poolerRecord) testManagerOption {
+func withRecord(record *poolerrecord.Record) testManagerOption {
 	return func(c *testManagerConfig) { c.record = record }
 }
 

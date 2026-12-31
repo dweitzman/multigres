@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 )
 
 // markPoolerQuarantinedLocked latches this pooler into LIFECYCLE_QUARANTINED.
@@ -56,7 +57,7 @@ func (pm *MultipoolerManager) markPoolerQuarantinedLocked(ctx context.Context, r
 	// needs to see the first warning and the first lifecycle-status update;
 	// subsequent ticks are just noise.
 	if pm.record.Snapshot().GetLifecycleStatus().GetStatus() != clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_QUARANTINED {
-		setLifecycleStatus := func(s *MutablePoolerRecordState) {
+		setLifecycleStatus := func(s *poolerrecord.MutableState) {
 			s.LifecycleStatus = &clustermetadatapb.PoolerLifecycle{
 				Status:  clustermetadatapb.PoolerLifecycleStatus_LIFECYCLE_QUARANTINED,
 				Reason:  reason,

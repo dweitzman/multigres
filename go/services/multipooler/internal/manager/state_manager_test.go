@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	clustermetadatapb "github.com/multigres/multigres/go/pb/clustermetadata"
+	"github.com/multigres/multigres/go/services/multipooler/internal/manager/poolerrecord"
 	"github.com/multigres/multigres/go/services/multipooler/internal/pgmode"
 	"github.com/multigres/multigres/go/services/multipooler/internal/servingstate"
 )
@@ -45,7 +46,7 @@ func (c *testComponent) OnStateChange(_ context.Context, state servingstate.Stat
 		return c.err
 	}
 	// Record the derived PoolerType so existing assertions keep reading lastType.
-	c.lastType = typeForState(nil, state.Routing.ToProto())
+	c.lastType = poolerTypeFromRoutingRole(state.Routing.ToProto().GetRole())
 	c.lastRole = state.Routing.Role
 	c.lastStatus = state.ServingStatus
 	return nil
@@ -87,16 +88,11 @@ func newTestMultipooler(poolerType clustermetadatapb.PoolerType, status clusterm
 	return mp
 }
 
-// primaryObs is the routing_state a writable PRIMARY test record carries.
-func primaryObs() *clustermetadatapb.RoutingState {
-	return &clustermetadatapb.RoutingState{Role: clustermetadatapb.RoutingRole_ROUTING_ROLE_PRIMARY}
-}
-
-// newTestRecord returns a poolerRecord seeded with a proto carrying the given
-// state and a no-op topo store. Suitable for StateManager tests that only
+// newTestRecord returns a poolerrecord.Record seeded with a proto carrying the given
+// state and no topo store. Suitable for StateManager tests that only
 // exercise component fan-out, not publishing.
-func newTestRecord(poolerType clustermetadatapb.PoolerType, status clustermetadatapb.PoolerServingStatus) *poolerRecord {
-	r, err := newPoolerRecord(newTestLogger(), &fakeTopoStore{}, newTestMultipooler(poolerType, status))
+func newTestRecord(poolerType clustermetadatapb.PoolerType, status clustermetadatapb.PoolerServingStatus) *poolerrecord.Record {
+	r, err := poolerrecord.New(newTestLogger(), nil, newTestMultipooler(poolerType, status))
 	if err != nil {
 		panic(err)
 	}
