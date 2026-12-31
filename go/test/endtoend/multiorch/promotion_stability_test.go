@@ -71,7 +71,7 @@ func TestPromotionAppointsExactlyOneLeader(t *testing.T) {
 
 	// Disable postgres auto-restarts before killing postgres. Without this, pgctld
 	// would restart postgres within seconds of the SIGKILL — before the new election
-	// completes and emergencyDemoteLocked sets rewindPending. A premature restart
+	// completes and demoteToStandbyLocked sets suspectedDivergence. A premature restart
 	// would bring the old primary back up at term=1, creating split-brain and
 	// preventing LeaderIsDead from ever firing.
 	primaryManagerClient, err := shardsetup.NewMultipoolerClient(primary.Multipooler.GrpcPort)
@@ -91,10 +91,10 @@ func TestPromotionAppointsExactlyOneLeader(t *testing.T) {
 	require.NotEmpty(t, newPrimaryName, "multiorch should elect a new primary after primary death")
 
 	// Re-enable postgres restarts now that the new election is complete.
-	// emergencyDemoteLocked has set rewindPending on the old primary, so when
+	// demoteToStandbyLocked has set suspectedDivergence on the old primary, so when
 	// postgres restarts it will pg_rewind against the new primary rather than
 	// coming back up as a competing primary. This is also required for stale-leader
-	// demotion: SetTermPrimary needs postgres running to write the rule.
+	// demotion: SetPrimary needs postgres running to write the rule.
 	primaryManagerClient2, err := shardsetup.NewMultipoolerClient(primary.Multipooler.GrpcPort)
 	require.NoError(t, err)
 	_, err = primaryManagerClient2.Manager.SetPostgresRestartsEnabled(

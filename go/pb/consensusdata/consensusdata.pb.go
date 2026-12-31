@@ -36,10 +36,8 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// CoordinatorProposal is a coordinator-assisted rule proposal. It either reflects
-// a rule that's not yet in WAL that the coordinator wants to write, or it could
-// reflect a rule discovered in WAL that hasn't been propagated to the point of
-// becoming a decision.
+// CoordinatorProposal is a new rule that a coordinator asks a leader to write. If
+// the rule it replaces is still undecided, the leader decides that one first.
 type CoordinatorProposal struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The authority under which this proposal is made. Coordinators must revoke
@@ -48,9 +46,7 @@ type CoordinatorProposal struct {
 	// The node that should become primary to facilitate this proposal.
 	ProposalLeader *clustermetadata.PoolerAddress `protobuf:"bytes,2,opt,name=proposal_leader,json=proposalLeader,proto3" json:"proposal_leader,omitempty"`
 	// The transition this proposal makes: decision is the full outgoing decision
-	// this proposal supersedes. proposal is the full new rule being proposed: an
-	// entirely new rule or an existing one that hasn't yet finished propagating to
-	// durability.
+	// this proposal supersedes. proposal is the full new rule being proposed.
 	//
 	// TODO: decision here doesn't always mean a confirmed decision — propagation
 	// (see go/common/consensus/proposals.go's buildProposalCore) can legitimately
@@ -237,8 +233,8 @@ func (x *RecruitResponse) GetAvailabilityStatus() *clustermetadata.AvailabilityS
 }
 
 // PromoteRequest carries the coordinator's complete proposal for a new shard
-// state. Every cohort member receives this: the designated leader promotes
-// itself; all others configure replication toward the new primary.
+// state. Only the designated leader receives this; the other cohort members get
+// SetPrimaryRequest instead.
 type PromoteRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Proposal *CoordinatorProposal   `protobuf:"bytes,1,opt,name=proposal,proto3" json:"proposal,omitempty"`

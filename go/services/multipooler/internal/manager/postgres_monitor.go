@@ -55,7 +55,7 @@ import (
 // highestCommittedRule companion that reads only the committed position's rule
 // so those callers don't act on not-yet-committed leadership.
 //
-// Both sources arrive as a single ConsensusStatus from getCachedConsensusStatus
+// Both sources arrive as a single ConsensusStatus from CachedConsensusStatus
 // (in-memory only — no postgres query, so this stays side-effect free for the
 // monitor's decision path; the cache is refreshed by discoverPostgresState's
 // ObservePosition earlier in the same iteration). Ranking is delegated to
@@ -1017,7 +1017,7 @@ func (pm *MultipoolerManager) primaryConnInfoDiffersFromRecorded(ctx context.Con
 // TODO: when suspectedDivergence=true (an unexpected demotion happened
 // without a follow-up pg_rewind), just setting primary_conninfo is not
 // enough — the WAL receiver will fail to start due to timeline divergence.
-// Route through demoteStalePrimaryLocked instead, which runs pg_rewind
+// Route through restartAsStandbyLocked instead, which runs pg_rewind
 // dry-run (cheap when there's no divergence) before re-establishing
 // replication. This would let both callers self-heal a stuck-replica
 // scenario without waiting for orch's FixReplicationAction to issue a
@@ -1841,7 +1841,7 @@ func (pm *MultipoolerManager) repositoryBackupState(ctx context.Context) (backup
 // happened between the previous run and now — postgres may have crashed
 // mid-write as primary, or may have been killed externally. The safe default
 // is to come back as a standby with suspectedDivergence=true so that the next
-// SetPrimary/Promote/standby-conninfo path routes through demoteStalePrimaryLocked
+// SetPrimary/Promote/standby-conninfo path routes through restartAsStandbyLocked
 // (which runs pg_rewind dry-run; cheap when there's no divergence) before
 // trusting local WAL. This bears on the broader self-rewind plan:
 //   - replicas with phantom transactions: the monitor now self-detects a standby

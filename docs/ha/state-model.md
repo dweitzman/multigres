@@ -54,8 +54,9 @@ A `RuleNumber` is a pair `(coordinator_term, leader_subterm)`, compared
 lexicographically by
 [`CompareRuleNumbers`](../../go/common/consensus/compare.go):
 
-- **`coordinator_term`** increases by one each time a coordinator runs a safe
-  transition (the overview's "unique higher rule number"). The term is derived
+- **`coordinator_term`** increases each time a coordinator starts a transition
+  (the overview's "unique higher rule number"). A failed attempt uses up its
+  term, so the terms of decided rules can skip numbers. The term is derived
   during recruitment as `max(observed terms across the cohort) + 1`
   ([`NewTermRevocation`](../../go/common/consensus/revocation.go)).
 - **`leader_subterm`** distinguishes changes made _within the same coordinator
@@ -107,9 +108,10 @@ The current rule is stored **in PostgreSQL itself**, in two tables created by
 [`CreateRuleTables`](../../go/services/multipooler/internal/manager/consensus/rule_store.go):
 
 - **`multigres.current_rule`** — exactly one row per shard, holding the rule in
-  effect. It doubles as a lock target: writers take `SELECT ... FOR UPDATE
-NOWAIT` on this row to serialize concurrent rule changes (failing fast rather
-  than blocking).
+  effect and, while a rule change is in progress or stuck, the proposed rule that
+  isn't decided yet. It doubles as a lock target: writers take
+  `SELECT ... FOR UPDATE NOWAIT` on this row to serialize concurrent rule changes
+  (failing fast rather than blocking).
 - **`multigres.rule_history`** — append-only audit log, one row per rule change,
   keyed by `(coordinator_term, leader_subterm)`.
 
@@ -160,8 +162,8 @@ Accepting a revocation at term _N_ revokes two things:
    highest-known rule reaches or exceeds _N_ (the rule for that term has
    replicated through).
 
-In-memory and on-disk state are kept in lockstep by `ConsensusState`
-([consensus_state.go](../../go/services/multipooler/internal/manager/consensus/consensus_state.go)):
+In-memory and on-disk state are kept in lockstep by `ConsensusPromises`
+([consensus_promises.go](../../go/services/multipooler/internal/manager/consensus/consensus_promises.go)):
 memory is updated **only after** the disk write succeeds, so the durable pledge
 can never be weaker than what the node has told a coordinator.
 
@@ -173,10 +175,11 @@ Two predicates encode the safety rules:
   coordinator at the same term is re-accepted; a different one is refused), and
   recruitment idempotency (the `coordinator_initiated_at` must match).
 - [`IsRuleRevoked`](../../go/common/consensus/revocation.go) — does a node's
-  recorded promise forbid applying a given rule? Yes, unless durable WAL exists
-  for a rule strictly newer than `outgoing_rule` — the **runaway-recruit
-  override**: if the cohort has demonstrably moved past the rule the revocation
-  was authored to leave, the promise is moot.
+  recorded promise forbid applying a given rule? Yes if the rule is below the
+  revoked term, unless the sender knows a _decided_ rule newer than
+  `outgoing_rule` — the **runaway-recruit override**: the cohort has moved past
+  the rule the revocation was authored to leave, so the promise is moot. A newer
+  rule that is only proposed doesn't count.
 
 A related message, `ExternallyCertifiedRevocation`, revokes the outgoing cohort
 via a coordinator's certification (a frozen LSN) rather than Recruit RPCs —
@@ -186,18 +189,19 @@ flow in
 
 ## Positions and PostgreSQL state
 
-A `PoolerPosition` is a `ShardRule` plus an `lsn` string — the highest rule a
-node has committed to its local WAL, and its current WAL head. Identifying the
-most advanced position across a cohort is the core of leader selection during a
-rule change.
+A `PoolerPosition` is a `RulePosition` plus an `lsn` string: the highest rule the
+node has recorded as decided, a proposed rule beyond it if there is one, and the
+node's current WAL head. Identifying the most advanced position across a cohort
+is the core of leader selection during a rule change.
 
 ### Total ordering across divergence
 
 Leader selection must compare positions from nodes whose WALs have **diverged** —
 forked into different transaction sequences after failovers. Positions are
 nonetheless **totally ordered**, so "most advanced" is always well-defined. A
-position is `(rule number, LSN)`, compared in that priority
-([`ComparePosition`](../../go/common/consensus/compare.go)):
+position is `(rule number, LSN)`, compared in that priority, where the rule is the
+newest one in the node's WAL, decided or not
+([`CompareWALProgress`](../../go/common/consensus/compare.go)):
 
 - **Same rule number and LSN** → the same position.
 - **Same rule number** → the higher LSN is more advanced (more transactions
@@ -217,24 +221,28 @@ transactions at all_: their absence is proof that no rule-5 transaction ever
 reached durability.
 
 ```text
-Four nodes after a series of failovers. Each token is a committed transaction;
-[Rn] marks where rule n took effect.
+Five nodes, any 3 make a quorum, after a series of failovers. Each t is a
+transaction; [Rn] marks where rule n was written. E isn't shown.
 
-A   t1 t2 [R2] t3 t4              position  rule 2 @ 0/50
-B   t1 t2 [R2] t3 t4 t5           position  rule 2 @ 0/70
-C   t1 t2 [R2] t3 [R5] t6         position  rule 5 @ 0/40
-D   t1 t2 [R2] t3 [R6] t9         position  rule 6 @ 0/30   <- most advanced
+A   t1 t2 [R2] t3              position  rule 2 @ 0/50
+B   t1 t2 [R2] t3 t4           position  rule 2 @ 0/70
+C   t1 t2 [R2] t3 [R5]         position  rule 5 @ 0/60
+D   t1 t2 [R2] t3 [R6]         position  rule 6 @ 0/60   <- most advanced
+
+B led rule 2 and lost contact before t4 reached anyone else.
+C recruited C, D and E, but rule 5 reached only C.
+D then recruited A, D and E, and wrote rule 6.
 
 ordering:  A < B < C < D
   A < B   same rule 2, B has the higher LSN
-  B < C   rule 5 > rule 2
-  C < D   rule 6 > rule 5  (LSN ignored: D's 0/30 < C's 0/40, yet D wins)
+  B < C   rule 5 > rule 2  (LSN ignored: B's 0/70 > C's 0/60, yet C wins)
+  C < D   rule 6 > rule 5
 ```
 
-D is most advanced despite holding the _lowest_ LSN. C's rule-5 transaction `t6`
-is absent from D; because D reached rule 6 — which can only be written after
-capturing everything durable below it — that absence proves `t6` never became
-durable, so C can be safely disregarded.
+D is most advanced although B has a higher LSN. B's `t4` is absent from D. D
+could only write rule 6 after capturing everything durable below it, so that
+absence proves `t4` never became durable, and B can be safely disregarded. The
+same goes for C's rule 5.
 
 > TODO: distinguish "transaction history" (the consensus concept — the single
 > durable chain from the overview) from a Postgres **timeline** (the WAL lineage
@@ -246,7 +254,7 @@ durable, so C can be safely disregarded.
 
 Two PostgreSQL facts shape how a position is read (see the `current_lsn`
 expression in
-[rule_store.go](../../go/services/multipooler/internal/manager/consensus/rule_store.go)):
+[rule_tables.go](../../go/services/multipooler/internal/manager/consensus/rule_tables.go)):
 
 - **Recovery mode** — `pg_is_in_recovery()` distinguishes a primary from a
   standby. A primary reads its WAL head with `pg_current_wal_lsn()`; a standby

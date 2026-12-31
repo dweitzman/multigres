@@ -62,8 +62,8 @@ func terminateMultipoolerGracefully(t *testing.T, instance *shardsetup.Multipool
 // graceful-shutdown contract on the primary side: SIGTERM on the primary
 // stops postgres first, only then produces an explicit
 // COHORT_ELIGIBILITY_SIGNAL_INELIGIBLE signal on the health stream, the
-// LeaderResignedAnalyzer fires (via LeaderNeedsReplacement treating
-// INELIGIBLE as a resignation), multiorch promotes a surviving standby, and
+// LeaderNeedsReplacementAnalyzer fires (it treats INELIGIBLE as a
+// resignation), multiorch promotes a surviving standby, and
 // the terminated pooler's topology entry ends up reporting
 // LifecycleStatus=SHUTDOWN.
 //
@@ -200,8 +200,7 @@ func TestPrimaryGracefulShutdownTriggersFailover(t *testing.T) {
 //
 // Even though the standby's GracefulShutdown advertises INELIGIBLE just like
 // the primary's does, INELIGIBLE on a non-leader doesn't trigger the
-// LeaderResignedAnalyzer (LeaderNeedsReplacement only fires for the current
-// leader). The orchestrator's reaction is limited to removing the terminated
+// LeaderNeedsReplacementAnalyzer, which only considers the current leader. The orchestrator's reaction is limited to removing the terminated
 // standby from the cohort via ReconcileCohortAction — no leader appointment.
 func TestStandbyGracefulShutdownDoesNotTriggerFailover(t *testing.T) {
 	if testing.Short() {

@@ -275,7 +275,7 @@ func TestRecruit(t *testing.T) {
 		{
 			name:              "StandbySuccess_NewTerm",
 			initialRevocation: &clustermetadatapb.TermRevocation{RevokedBelowTerm: 3},
-			// Non-nil pos so getCachedConsensusStatus returns a populated ConsensusStatus.
+			// Non-nil pos so CachedConsensusStatus returns a populated ConsensusStatus.
 			ruleStore: &fakeRuleStore{pos: makeRulePosition(0)},
 			req: &consensusdatapb.RecruitRequest{
 				TermRevocation: &clustermetadatapb.TermRevocation{

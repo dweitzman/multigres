@@ -39,11 +39,12 @@ type ConsensusPromises struct {
 	// revocation is persisted to disk; see promise_storage.go.
 	revocation *clustermetadatapb.TermRevocation
 	// recruitBlockedUntil, if non-nil, is the minimum position this pooler
-	// must reach before Recruit() may succeed — set before an operation
-	// (restore-from-backup, pg_rewind) that can silently break WAL
-	// continuity. Persisted alongside revocation; see promise_storage.go. See
-	// ConsensusManager.recruitPositionFloorIfOutstanding for enforcement. Only
-	// ever raised, never cleared: it stops mattering once the pooler reaches it.
+	// must reach before Recruit() may succeed — set before pg_rewind, which can
+	// silently break WAL continuity. A restore from backup should set it too, but
+	// doesn't yet (see the TODO in rpc_backup.go). Persisted alongside revocation;
+	// see promise_storage.go. See ConsensusManager.recruitPositionFloorIfOutstanding
+	// for enforcement. Only ever raised, never cleared: it stops mattering once the
+	// pooler reaches it.
 	// So a floor set too high stays too high. A pooler may forget it on learning it
 	// was removed from the cohort at a higher decided rule, but that isn't
 	// implemented.

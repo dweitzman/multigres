@@ -173,7 +173,7 @@ func (p PolicyWithCohort) SatisfiedBy(poolers []*clustermetadatapb.ID) error {
 	return p.Policy.SatisfiedBy(intersectStandbys(p.Cohort, poolers))
 }
 
-// PolicyTransition holds the computed GUC policies for a leader-led rule change.
+// PolicyTransition holds the computed GUC policies for a rule change.
 // Both is applied before the WAL write, satisfying both the old and new policy
 // simultaneously. Incoming is applied after the WAL write.
 type PolicyTransition struct {
@@ -198,8 +198,8 @@ func cohortIsSubsetOf(a, b []*clustermetadatapb.ID) bool {
 	return len(intersectStandbys(a, b)) == len(a)
 }
 
-// BuildPolicyTransition computes the PolicyTransition for a leader-led rule
-// change where only N or the cohort changes, not both simultaneously.
+// BuildPolicyTransition computes the PolicyTransition for a rule change
+// where only N or the cohort changes, not both simultaneously.
 //
 // Returns an error for unsupported transitions: mixed policy types, both N and
 // cohort changing at once, or cohorts with no subset relationship.

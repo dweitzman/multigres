@@ -50,7 +50,7 @@ import (
 //     gate.Wait confirms we are in the "committed-but-unarchived WAL" state.
 //  4. SetPostgresRestartsEnabled(false) on the primary, then KillPostgres SIGKILLs
 //     postgres. Disabling restarts before the kill prevents the multipooler's
-//     postgres monitor from respawning postgres before multiorch sets rewindPending.
+//     postgres monitor from respawning postgres before multiorch sets suspectedDivergence.
 //  5. Multiorch elects a standby as the new primary.
 //  6. Every successful pre-kill commit must be present on the new primary. If any
 //     are missing, the durability contract has been violated.
@@ -229,7 +229,7 @@ func TestPrimaryCrashWithUnarchivedWAL_NoDataLoss(t *testing.T) {
 	logWALState(t, setup, originalPrimaryName)
 
 	// --- Disable the primary's postgres monitor so it cannot respawn postgres
-	// between the kill and when multiorch's emergency demote sets rewindPending.
+	// between the kill and when multiorch's emergency demote sets suspectedDivergence.
 	// Mirrors dead_primary_recovery_test's pattern.
 	primaryManagerClient, err := shardsetup.NewMultipoolerClient(primary.Multipooler.GrpcPort)
 	require.NoError(t, err)
@@ -256,7 +256,7 @@ func TestPrimaryCrashWithUnarchivedWAL_NoDataLoss(t *testing.T) {
 	t.Logf("New primary elected: %s", newPrimaryName)
 
 	// --- Re-enable postgres restarts on the old primary: demoteToStandbyLocked
-	// has already set rewindPending, so the monitor will not restart postgres
+	// has already set suspectedDivergence, so the monitor will not restart postgres
 	// before stale-primary demotion runs.
 	_, err = primaryManagerClient.Manager.SetPostgresRestartsEnabled(utils.WithShortDeadline(t),
 		&multipoolermanagerdata.SetPostgresRestartsEnabledRequest{Enabled: true})

@@ -99,7 +99,7 @@ func waitForCohortMembership(t *testing.T, setup *shardsetup.ShardSetup, expecte
 // Why primary last: each follower drain doesn't trigger leader failover, so
 // chaining them is cheap. Draining the primary is the single failover event
 // in the test — running it after the cohort has already grown to 5 means
-// LeaderResignedAnalyzer can pick from the two new poolers as recruitment
+// LeaderNeedsReplacementAnalyzer can pick from the two new poolers as recruitment
 // candidates and the replacement is fast.
 //
 // Safety note (precarious cohort sizes): the test drains down to a 2-member

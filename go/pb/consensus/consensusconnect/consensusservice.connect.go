@@ -65,16 +65,15 @@ const (
 
 // MultipoolerConsensusClient is a client for the consensus.MultipoolerConsensus service.
 type MultipoolerConsensusClient interface {
-	// UpdateConsensusRule applies a cohort-membership change (add/remove). The
-	// primary handler updates synchronous_standby_names and records the cohort
-	// change in rule_history.
+	// UpdateConsensusRule asks the current leader to write a new rule: one that adds
+	// or removes cohort members, or an ADVANCE, which keeps the cohort and only moves
+	// the rule number forward.
 	UpdateConsensusRule(context.Context, *connect.Request[multipoolermanagerdata.UpdateConsensusRuleRequest]) (*connect.Response[multipoolermanagerdata.UpdateConsensusRuleResponse], error)
 	// Recruit asks a pooler to revoke all terms below the one specified and
 	// record the coordinator's exclusive claim on that term.
 	Recruit(context.Context, *connect.Request[consensusdata.RecruitRequest]) (*connect.Response[consensusdata.RecruitResponse], error)
-	// Promote sends a complete shard-state proposal to a pooler. The designated
-	// leader promotes its postgres; all other cohort members point replication at
-	// the new primary.
+	// Promote sends a complete shard-state proposal to the designated leader, which
+	// promotes its postgres and writes the new rule. Any other pooler refuses it.
 	Promote(context.Context, *connect.Request[consensusdata.PromoteRequest]) (*connect.Response[consensusdata.PromoteResponse], error)
 	// SetPrimary tells a pooler which postgres primary to follow at a given
 	// consensus term. Used both to endorse in-flight proposals and to catch
@@ -155,16 +154,15 @@ func (c *multipoolerConsensusClient) SetPrimary(ctx context.Context, req *connec
 
 // MultipoolerConsensusHandler is an implementation of the consensus.MultipoolerConsensus service.
 type MultipoolerConsensusHandler interface {
-	// UpdateConsensusRule applies a cohort-membership change (add/remove). The
-	// primary handler updates synchronous_standby_names and records the cohort
-	// change in rule_history.
+	// UpdateConsensusRule asks the current leader to write a new rule: one that adds
+	// or removes cohort members, or an ADVANCE, which keeps the cohort and only moves
+	// the rule number forward.
 	UpdateConsensusRule(context.Context, *connect.Request[multipoolermanagerdata.UpdateConsensusRuleRequest]) (*connect.Response[multipoolermanagerdata.UpdateConsensusRuleResponse], error)
 	// Recruit asks a pooler to revoke all terms below the one specified and
 	// record the coordinator's exclusive claim on that term.
 	Recruit(context.Context, *connect.Request[consensusdata.RecruitRequest]) (*connect.Response[consensusdata.RecruitResponse], error)
-	// Promote sends a complete shard-state proposal to a pooler. The designated
-	// leader promotes its postgres; all other cohort members point replication at
-	// the new primary.
+	// Promote sends a complete shard-state proposal to the designated leader, which
+	// promotes its postgres and writes the new rule. Any other pooler refuses it.
 	Promote(context.Context, *connect.Request[consensusdata.PromoteRequest]) (*connect.Response[consensusdata.PromoteResponse], error)
 	// SetPrimary tells a pooler which postgres primary to follow at a given
 	// consensus term. Used both to endorse in-flight proposals and to catch

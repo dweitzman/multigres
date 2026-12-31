@@ -181,10 +181,8 @@ type MultipoolerManager struct {
 	// the recorded primary — the admin/test explicitly asked replication to
 	// stop. While set, this pooler publishes COHORT_ELIGIBILITY_INELIGIBLE
 	// in its status so the coordinator does not try to include it in the
-	// cohort. Cleared by SetPrimary and demoteStalePrimaryLocked —
-	// anything that re-establishes a primary
-	// link is interpreted as the admin signal expiring. Not persisted; a
-	// process restart implicitly clears it.
+	// cohort. Only StartReplication clears it. Not persisted; a process restart
+	// implicitly clears it.
 	walReceiverManuallyStopped atomic.Bool
 
 	// standbyStuckSince debounces the monitor's self-detection of a diverged
@@ -2073,7 +2071,7 @@ func (pm *MultipoolerManager) startPostgresMonitorPollerLocked() {
 			// Broadcast postgres health transitions so orchestrators learn
 			// about changes immediately without waiting for the next 30-second
 			// heartbeat. This is especially important for:
-			//   - postgres going down: allows PrimaryIsDeadAnalyzer to detect failure promptly
+			//   - postgres going down: allows LeaderNeedsReplacementAnalyzer to detect failure promptly
 			//   - postgres coming back up: allows FixReplication to see IsInitialized=true quickly
 			if !postgresStateEqual(newState, prevState) {
 				pm.logger.InfoContext(ctx, "MonitorPostgres: postgres state changed, broadcasting health", //nolint:sloglint // message intentionally starts with an operation name or proper noun

@@ -49,7 +49,7 @@ import (
 //     primary" awaiting multiorch's demotion.
 //  6. Multiorch's StaleLeaderAnalyzer detects the topology mismatch (both
 //     PRIMARY but P1 at a lower term) and sends SetPrimary with the new leader.
-//  7. SetPrimary on P1 sees isPrimary=true and routes through demoteStalePrimaryLocked:
+//  7. SetPrimary on P1 sees isPrimary=true and routes through restartAsStandbyLocked:
 //     stop postgres, pg_rewind to reconcile divergent WAL, restart as standby,
 //     set primary_conninfo to P2.
 //  8. Verify P1 rejoins as a replica of P2 and replication actually works.
@@ -120,7 +120,7 @@ func TestDemoteStalePrimary_SIGKILL(t *testing.T) {
 	// Step 5: Wait for multiorch to detect and repair divergence. Once postgres
 	// is back up on the old primary, multiorch's StaleLeaderAnalyzer fires and
 	// sends SetPrimary. SetPrimary's isPrimary=true branch demotes via
-	// demoteStalePrimaryLocked, which runs pg_rewind and restarts as standby.
+	// restartAsStandbyLocked, which runs pg_rewind and restarts as standby.
 	t.Log("Waiting for multiorch to detect stale primary, run pg_rewind, and configure replication...")
 	waitForDivergenceRepaired(t, setup, oldPrimaryName, newPrimaryName)
 
@@ -222,7 +222,7 @@ func TestDemoteStalePrimary_GracefulShutdown(t *testing.T) {
 	// Step 5: Wait for multiorch to detect and repair divergence. Once postgres
 	// is back up on the old primary, multiorch's StaleLeaderAnalyzer fires and
 	// sends SetPrimary. SetPrimary's isPrimary=true branch demotes via
-	// demoteStalePrimaryLocked, which runs pg_rewind and restarts as standby.
+	// restartAsStandbyLocked, which runs pg_rewind and restarts as standby.
 	t.Log("Waiting for multiorch to detect stale primary, run pg_rewind, and configure replication...")
 	waitForDivergenceRepaired(t, setup, oldPrimaryName, newPrimaryName)
 

@@ -42,7 +42,7 @@ import (
 // all cohort members, which demotes the outgoing primary. The
 // cluster must recover from that state on its own — multiorch should
 // re-recruit, promote a new leader, and clear any lingering pooler-side
-// state (e.g. rewindPending) so no problems remain.
+// state (e.g. suspectedDivergence) so no problems remain.
 //
 // A 2-member cohort with AT_LEAST_2 has zero failover headroom (2-of-2
 // outgoing quorum required), so the demoted primary must still be able

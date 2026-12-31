@@ -25,9 +25,9 @@ option go_package = "github.com/multigres/multigres/go/pb/consensus";
 service MultipoolerConsensus {
   // HA Operations
 
-  // UpdateConsensusRule applies a cohort-membership change (add/remove). The
-  // primary handler updates synchronous_standby_names and records the cohort
-  // change in rule_history.
+  // UpdateConsensusRule asks the current leader to write a new rule: one that adds
+  // or removes cohort members, or an ADVANCE, which keeps the cohort and only moves
+  // the rule number forward.
   rpc UpdateConsensusRule(multipoolermanagerdata.UpdateConsensusRuleRequest)
     returns (multipoolermanagerdata.UpdateConsensusRuleResponse);
 
@@ -38,9 +38,8 @@ service MultipoolerConsensus {
   // record the coordinator's exclusive claim on that term.
   rpc Recruit(consensusdata.RecruitRequest) returns (consensusdata.RecruitResponse);
 
-  // Promote sends a complete shard-state proposal to a pooler. The designated
-  // leader promotes its postgres; all other cohort members point replication at
-  // the new primary.
+  // Promote sends a complete shard-state proposal to the designated leader, which
+  // promotes its postgres and writes the new rule. Any other pooler refuses it.
   rpc Promote(consensusdata.PromoteRequest) returns (consensusdata.PromoteResponse);
 
   // SetPrimary tells a pooler which postgres primary to follow at a given

@@ -55,7 +55,7 @@ func (s *MultiadminServer) findShardPrimary(ctx context.Context, shardRef *clust
 
 // SwitchPrimary performs a graceful switchover: it quiesces writes on the
 // current leader, which publishes REQUESTING_DEMOTION so multiorch's
-// LeaderResignedAnalyzer can elect a new primary through the normal consensus
+// LeaderNeedsReplacementAnalyzer can elect a new primary through the normal consensus
 // flow. The RPC returns as soon as the old primary has been quiesced and
 // restarted as a standby — it does not wait for the new leader to appear.
 func (s *MultiadminServer) SwitchPrimary(ctx context.Context, req *multiadminpb.SwitchPrimaryRequest) (*multiadminpb.SwitchPrimaryResponse, error) {

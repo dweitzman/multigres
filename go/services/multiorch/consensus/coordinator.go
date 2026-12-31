@@ -191,9 +191,8 @@ func cohortMemberStatuses(statuses []*clustermetadatapb.ConsensusStatus, cohort 
 // AppointInitialLeader orchestrates consensus leader election for a freshly
 // bootstrapped shard where all poolers start at term 0.
 //
-// Uses GetBootstrapPolicy (not AppointLeader's LoadQuorumRule) because freshly
-// restored standbys report UNKNOWN pooler type, which causes LoadQuorumRule to
-// fall back to majority quorum instead of the configured durability policy.
+// The durability policy comes from GetBootstrapPolicy, while AppointLeader keeps the one in
+// the recorded rule.
 func (c *Coordinator) AppointInitialLeader(ctx context.Context, shardRef *clustermetadatapb.ShardRef, cohort []*multiorchdatapb.PoolerHealthState) error {
 	if len(cohort) == 0 {
 		return mterrors.Errorf(mtrpcpb.Code_INVALID_ARGUMENT, "cohort is empty for shard %s", shardRef.GetShard())

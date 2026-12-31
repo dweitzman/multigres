@@ -19,7 +19,7 @@
 
 // The consensus data model: rules, positions, revocations and the status a
 // pooler reports about them. Rules are stored in each shard's postgres
-// (rule_history, replicated through WAL); promises are stored in the pooler's
+// (current_rule, replicated through WAL); promises are stored in the pooler's
 // promises file (see ConsensusPromises); none of it is stored in etcd. Types a
 // topology record uses, such as RuleNumber and DurabilityPolicy, live in
 // clustermetadata.proto instead.
@@ -483,9 +483,6 @@ export class ReplicationPrimary extends Message<ReplicationPrimary> {
  *     revoked replica must clear primary_conninfo. Replication participation resumes
  *     once the pooler's highest known rule reaches or exceeds revoked_below_term
  *     (i.e. the rule for that term has replicated through).
- *     TODO: It's currently technically possible to begin a term without revoking
- *     replication, but we plan to remove that capability and this message is named
- *     for what we intend to do rather than what we currently do.
  *
  * Re-sending an identical recruitment is idempotent. A higher-term recruitment
  * supersedes lower ones automatically.
@@ -515,7 +512,6 @@ export class TermRevocation extends Message<TermRevocation> {
   /**
    * When the coordinator created this term, set by the coordinator before
    * recruiting. All poolers that accept the same recruitment store the same value.
-   * TODO: populate once RecruitRequest carries this timestamp.
    *
    * @generated from field: google.protobuf.Timestamp coordinator_initiated_at = 3;
    */
@@ -524,9 +520,10 @@ export class TermRevocation extends Message<TermRevocation> {
   /**
    * The rule the coordinator observed across the cohort at recruit time —
    * the "from" side of the transition this recruit was authoring. Used as
-   * an override key during SetPrimary: if a subsequent SetPrimary carries a rule
-   * strictly greater than this, the cluster has demonstrably moved past
-   * the runaway recruit's premise and the revocation is moot.
+   * an override key during SetPrimary: if a subsequent SetPrimary carries a decided
+   * rule strictly greater than this, the cluster has demonstrably moved past
+   * the runaway recruit's premise and the revocation is moot. A greater rule that
+   * is only proposed doesn't count.
    *
    * @generated from field: clustermetadata.RuleNumber outgoing_rule = 4;
    */
@@ -709,7 +706,7 @@ export class ExternallyCertifiedRevocation extends Message<ExternallyCertifiedRe
  *     Records the highest coordinator term accepted and the coordinator's identity.
  *
  *  2. current_position (postgres-WAL-backed, authoritative)
- *     The highest ShardRule committed to local WAL (from rule_history) and the
+ *     The highest ShardRule committed to local WAL (from current_rule) and the
  *     current LSN. Authoritative because postgres WAL is durable and ordered.
  *
  *  3. replication_primary (best-effort, coordinator-provided)

@@ -88,9 +88,9 @@ under the action lock:
    the pooler already committed at or beyond term _N_, or already pledged term
    _N_ to a different coordinator.
 2. **Stop replication participation** — this is what makes the pledge real:
-   - a **primary** demotes and restarts as a standby (`emergencyDemoteLocked`);
+   - a **primary** demotes and restarts as a standby (`demoteToStandbyLocked`);
    - a **standby** pauses its WAL receiver and waits for replay to stabilize
-     (`waitForReplayStabilize`; see the decision log
+     (`waitForReplayComplete`; see the decision log
      [Wait for WAL Replay to Stabilize During Standby Revoke](decision-log/2026-02-12-wait-for-replay-stabilize-during-revoke.md)).
 3. **Re-read** the now-stable position and re-validate (catches a WAL rule entry
    that raced in during the stop).
@@ -128,7 +128,7 @@ over the **outgoing** cohort. Two thresholds combine:
 The most-advanced recruit is then a safe leader: because the recruited set
 intersects every possible committing `N`-subset of the old cohort, it carries
 every transaction that was ever durable under the old rule
-([`discoverMostAdvancedTimeline`](../../go/common/consensus/proposals.go)). This
+([`minimumLeaderPosition`](../../go/common/consensus/outgoing_rule.go)). This
 is the overview's "the most advanced transaction history becomes the starting
 point — nothing durable is lost." "Most advanced" is well-defined because
 positions are totally ordered even across diverged WALs; see
@@ -237,7 +237,7 @@ an interrupted rule change is the special case covered in
 a fresh shard, where there is **no outgoing cohort to recruit consent from**.
 Instead of the outgoing-quorum check, it uses an
 `ExternallyCertifiedRevocation`: the coordinator certifies a `frozen_lsn` (the
-most-advanced position observed across the cohort) below which the outgoing
+most-advanced position observed across the cohort) beyond which the outgoing
 cohort cannot have committed anything. The proposal sets `skip_outgoing_quorum`,
 and leader eligibility is floored at `frozen_lsn`
 ([`BuildExternallyCertifiedProposal`](../../go/common/consensus/proposals.go)).
@@ -246,10 +246,10 @@ A **majority** of the _incoming_ cohort is still required, for the same
 single-winner reason as failover: it stops two concurrent bootstrap attempts
 from both succeeding.
 
-> TODO: this path is also the intended home for operator-driven overrides
-> (forced failover when a quorum is permanently lost). Document the operator
-> entry point once it lands.
->
+An operator uses the same path when a quorum is permanently lost, with
+`multigres cluster apply-rule-change`. There the operator, not the coordinator,
+certifies that the outgoing cohort is frozen.
+
 > TODO: add a worked end-to-end example — a 3-node `AT_LEAST_2` cohort losing
 > its leader, traced step by step (recruit responses, term/LSN selection,
 > promote, the diverged-follower pg_rewind) — to make the protocol concrete.
@@ -260,7 +260,7 @@ from both succeeding.
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Coordinator entry / failover wiring | [`coordinator.go`](../../go/services/multiorch/consensus/coordinator.go) (`AppointLeader`, `runFailover`, `AppointInitialLeader`)                     |
 | Four-phase orchestration            | [`rule_change.go`](../../go/services/multiorch/consensus/rule_change.go) (`coordinatorLedRuleChange.Run`)                                             |
-| Proposal building + quorum proofs   | [`proposals.go`](../../go/common/consensus/proposals.go) (`BuildSafeProposal`, `buildProposalCore`, `discoverMostAdvancedTimeline`)                   |
+| Proposal building + quorum proofs   | [`proposals.go`](../../go/common/consensus/proposals.go) (`BuildSafeProposal`), [`outgoing_rule.go`](../../go/common/consensus/outgoing_rule.go)      |
 | Term derivation                     | [`revocation.go`](../../go/common/consensus/revocation.go) (`NewTermRevocation`)                                                                      |
 | Recruitment thresholds              | [`durability.go`](../../go/common/consensus/durability.go) (`CheckSufficientRecruitment`)                                                             |
 | Pooler RPC handlers                 | [`rpc_consensus.go`](../../go/services/multipooler/internal/manager/rpc_consensus.go) (`Recruit`, `Promote`, `SetPrimary`)                            |

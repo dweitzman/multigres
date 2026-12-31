@@ -191,29 +191,22 @@ func (r *coordinatorLedRuleChange) Run(
 		return err
 	}
 
-	// Phase 3: Propose to all nodes concurrently.
+	// Phase 3: Send Promote to the leader and SetPrimary to every other node, concurrently.
 	//
-	// Note that we send proposals to all nodes, including those that didn't
-	// respond to recruit or whose recruits arrived after the proposal was
-	// selected. This is important for safety: if a node didn't respond to
-	// recruit, it may have been partitioned or slow, and thus may not have
-	// received the proposal's term revocation. Sending it SetPrimary
-	// ensures it learns about the new term. The same applies to late recruits
-	// that arrived after the proposal was selected — they may have been too
-	// slow to factor into leader selection, but they still need to learn about
-	// the new term.
+	// That includes nodes that didn't answer Recruit, or answered too late to
+	// count. The recruits already make the change safe; this lets the other nodes
+	// start following the new leader without waiting to be repaired later.
 
 	promoteResults := r.dispatchPromote(ctx, cohort, propReq, leaderKey)
 
-	// Phase 4: Wait for every Promote to return, not just the leader's. The rule
-	// change is committed when the leader's Promote succeeds — which can
-	// only happen because enough followers endorsed the proposal first to
-	// satisfy the cohort's durability quorum. Returning early here would
-	// let Run's context cancel the in-flight non-leader Promotes. The shard
-	// is already safe at that point, but any pooler whose Promote was
-	// cancelled wouldn't learn the new primary on this round and would
-	// need to be re-wired before it could route correctly. Waiting avoids
-	// that follow-up.
+	// Phase 4: Wait for every call to return, not just the leader's Promote. The
+	// rule change is committed when the leader's Promote succeeds — which can only
+	// happen once enough followers hold the new rule to satisfy the cohort's
+	// durability quorum. Returning early here would let Run's context cancel the
+	// in-flight SetPrimary calls. The shard is already safe at that point, but any
+	// pooler whose SetPrimary was cancelled wouldn't learn the new primary on this
+	// round and would need to be re-wired before it could route correctly. Waiting
+	// avoids that follow-up.
 	//
 	// Exception: if the leader's Promote fails, no new primary exists for
 	// non-leaders to learn about, so there is nothing to gain by waiting

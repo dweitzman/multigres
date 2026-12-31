@@ -123,9 +123,7 @@ func (pm *MultipoolerManager) WaitForLSN(ctx context.Context, targetLsn string) 
 // (SetPrimary's standby branch and the postgres-monitor self-heal)
 // funnels through here, so this single check is what keeps the admin pause
 // honored against routine reconciliation. Use StartReplication to clear the
-// flag before rewriting conninfo. demoteStalePrimaryLocked clears the flag itself before reaching
-// this point — a stale-primary detection is an escalated event that
-// supersedes an older admin pause.
+// flag before rewriting conninfo.
 func (pm *MultipoolerManager) setPrimaryConnInfoLocked(ctx context.Context, host string, port int32, stopReplicationBefore, startReplicationAfter bool) error {
 	if err := actionlock.AssertActionLockHeld(ctx); err != nil {
 		return err
@@ -273,8 +271,7 @@ func (pm *MultipoolerManager) StopReplication(ctx context.Context, mode multipoo
 	// replication should stay stopped. Mark this so the postgres monitor
 	// does not "self-heal" the cleared conninfo back to the recorded primary,
 	// and so this pooler publishes COHORT_ELIGIBILITY_INELIGIBLE while
-	// stopped. Cleared the next time something re-establishes the primary
-	// link (SetPrimary / setPrimaryConnInfoLocked / demoteStalePrimaryLocked).
+	// stopped. Only StartReplication clears it.
 	switch mode {
 	case multipoolermanagerdatapb.ReplicationPauseMode_REPLICATION_PAUSE_MODE_RECEIVER_ONLY,
 		multipoolermanagerdatapb.ReplicationPauseMode_REPLICATION_PAUSE_MODE_REPLAY_AND_RECEIVER:
@@ -514,11 +511,8 @@ func (pm *MultipoolerManager) UpdateConsensusRule(ctx context.Context, operation
 
 	operationName := standbyUpdateOperationName(operation)
 
-	// Insert history before applying GUCs
-	// Rationale: we want to ensure that a new cohort is advertised
-	// before this primary can accept ACKs from it.
-	// This is for safe replica joining of the cluster.
-	// It will ensure multiorch can discover the new cohort during a failure.
+	// A new member's acks only start to count once the new rule is decided, so a
+	// takeover can always discover the cohort that acknowledged a transaction.
 	coordID := coordinatorID
 	if coordID == nil {
 		coordID = pm.serviceID

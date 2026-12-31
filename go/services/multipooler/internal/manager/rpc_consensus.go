@@ -75,7 +75,7 @@ func (pm *MultipoolerManager) buildCohortEligibilityStatus() *clustermetadatapb.
 // the mutation writes it, and topoPublisher.Notify hands the same pointer to
 // the publisher goroutine which clones-then-writes. The action lock is held
 // across the mutate-then-Notify sequence so lifecycle writes serialise
-// against the consensus state machine (Promote/Demote/BeginTerm) the same
+// against the consensus state machine (Promote/Demote/Recruit) the same
 // way every other Notify caller does.
 func (pm *MultipoolerManager) markPoolerActive(ctx context.Context) {
 	// Cheap pre-check before acquiring the action lock: if the record
@@ -227,7 +227,8 @@ func (pm *MultipoolerManager) ResignLeadership(ctx context.Context, req *multipo
 //     standby: clear primary_conninfo + drain replay).
 //  3. Read the stable position and re-check against the revocation term to catch
 //     the rare race where a WAL rule entry arrived after the sanity check.
-//     On failure: primary re-promotes; standby restores primary_conninfo.
+//     On failure: a former primary stays a standby and reports that it resigned, so
+//     multiorch runs a failover; a standby restores primary_conninfo.
 //  4. Persist the TermRevocation only if the position is consistent.
 //  5. Return ConsensusStatus with the stable post-revoke position.
 func (pm *MultipoolerManager) Recruit(ctx context.Context, req *consensusdatapb.RecruitRequest) (*consensusdatapb.RecruitResponse, error) {
@@ -267,7 +268,7 @@ func (pm *MultipoolerManager) Recruit(ctx context.Context, req *consensusdatapb.
 	// this request (the floor check matters because pg_rewind deletes back
 	// to the last common checkpoint, potentially discarding acknowledged,
 	// durably-stored transactions — see ConsensusStatus.recruit_blocked_until).
-	// Fails open on I/O error: a nil status passes ValidateRevocation safely.
+	// Fails closed on an I/O error: ValidateRevocation refuses an unknown position.
 	preStatus, _ := pm.consensusMgr.ConsensusStatus(ctx)
 	if err := commonconsensus.ValidateRevocation(preStatus, revocation); err != nil {
 		return nil, mterrors.New(mtrpcpb.Code_FAILED_PRECONDITION, err.Error())
@@ -411,19 +412,17 @@ func (pm *MultipoolerManager) setPrimaryConnInfoAndReload(ctx context.Context, c
 	return pm.reloadPostgresConfig(ctx)
 }
 
-// Promote handles a coordinator's proposal for a new shard rule. The pooler
-// either promotes its postgres to primary (if designated leader) or configures
-// replication toward the new primary (if replica).
+// Promote handles a coordinator's proposal for a new shard rule. It promotes this
+// pooler's postgres to primary and writes the rule. Only the designated leader
+// accepts it; the other cohort members are told through SetPrimary.
 //
 // Promote requires prior recruitment: the stored term_revocation must match the
 // proposal's term exactly. There is no implicit recruitment on Promote.
 //
 // Order of operations:
 //  1. Validate fields and check that the stored revocation matches the proposal term.
-//  2. Determine role by comparing this pooler's ID to proposal_leader.id.
-//     3a. Leader: promote postgres, write the rule to the rule store, enable query service.
-//     3b. Replica: configure primary_conninfo toward the new leader's postgres.
-//  4. Return ConsensusStatus with the post-promote position.
+//  2. Promote postgres, write the rule to the rule store, enable query service.
+//  3. Return ConsensusStatus with the post-promote position.
 func (pm *MultipoolerManager) Promote(ctx context.Context, req *consensusdatapb.PromoteRequest) (*consensusdatapb.PromoteResponse, error) {
 	var err error
 	ctx, err = pm.actionLock.Acquire(ctx, "Promote")
@@ -509,7 +508,6 @@ func (pm *MultipoolerManager) promoteLocked(ctx context.Context, req *consensusd
 
 	// Step 1: Validate the term revocation.
 	// ValidateRevocation ensures the WAL position is safe and the coordinator is consistent.
-	// Fails open on I/O error (nil status passes safely).
 	beforeStatus, err := pm.consensusMgr.ConsensusStatus(ctx)
 	if err != nil {
 		return nil, mterrors.New(mtrpcpb.Code_FAILED_PRECONDITION, err.Error())
@@ -572,9 +570,6 @@ func (pm *MultipoolerManager) promoteLocked(ctx context.Context, req *consensusd
 	if err != nil {
 		return nil, err
 	}
-	// TODO: If this proposal already exists, we're being asked to propagate
-	// rather than make a new entry. We can make the rule store understand
-	// propagation for that case.
 	reason := req.GetReason()
 	if reason == "" {
 		reason = "promote"
@@ -706,7 +701,7 @@ func (pm *MultipoolerManager) promoteLocked(ctx context.Context, req *consensusd
 // more recent rule with a different leader, so this node is a stale primary
 // and gets demoted via pg_rewind.
 //
-// SetPrimary does not perform term validation — the rule comparison is the gate.
+// SetPrimary also ignores a rule that this pooler has revoked (see IsRuleRevoked).
 //
 // TODO: when the rule comparison no-ops but WAL replay is paused
 // (pg_is_wal_replay_paused), the caller's intent ("ensure this replica is
@@ -789,7 +784,7 @@ func (pm *MultipoolerManager) SetPrimary(ctx context.Context, req *consensusdata
 
 	// Record what we've been told, even if we don't end up applying the change.
 	// Two consumers:
-	//   - Health stream / multiorch: reads highest_known_rule to skip redundant
+	//   - Health stream / multiorch: reads replication_primary to skip redundant
 	//     SetPrimary RPCs during the window after an apply but before streaming
 	//     replication has caught up enough for current_position to advance.
 	//   - Pooler-side reconciliation: reads last-known-primary to retry

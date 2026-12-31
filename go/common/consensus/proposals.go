@@ -49,13 +49,10 @@ type RecruitmentResult struct {
 	// check.
 	OutgoingRule *clustermetadatapb.ShardRule
 
-	// OutgoingRuleDecided reports whether OutgoingRule came from a decision
-	// (WAL-backed, authoritative) rather than an undecided proposal. An
-	// undecided OutgoingRule is trusted without a separate quorum-proof step
-	// (see buildProposalCore) — that's safe because UpdateRule always
-	// decides it (exactly as it already stands, under its own
-	// Both policy) before applying anything new, regardless of whether the
-	// new proposal changes cohort or policy.
+	// OutgoingRuleDecided reports whether OutgoingRule was recorded as decided. If
+	// not, a quorum may or may not hold it. Building on it is safe either way,
+	// because the new leader decides it, exactly as it stands, before writing its
+	// own rule (see UpdateRule in the multipooler's rule store).
 	OutgoingRuleDecided bool
 
 	// EligibleLeaders are the recruits at or above the minimum leader
@@ -160,8 +157,8 @@ func newCertBasis(
 // if its status carries a TermRevocation that exactly matches revocation.
 // Nodes at a higher term or pledged to a different coordinator are filtered out.
 //
-// The OUTGOING cohort (identified from the highest recorded rule across
-// recruited nodes) must have sufficient recruited members to form a quorum.
+// Enough of the OUTGOING cohort must be recruited: a majority, and enough that the
+// members left out can't form a quorum by themselves (see CheckSufficientRecruitment).
 // The INCOMING cohort (proposed in the returned proposal) is additionally
 // validated by validateProposal.
 //
@@ -289,10 +286,10 @@ func BuildExternallyCertifiedProposal(
 // must set it explicitly (e.g. "0/0").
 //
 // Safety contract: the cert externally certifies that no durable writes
-// occurred beyond frozen_lsn under term_revocation.outgoing_rule. Any node
-// whose LSN ≥ frozen_lsn therefore holds every committed transaction up to
-// that frozen point — which is why buildProposalCore is safe to skip the
-// outgoing-cohort quorum check when revoking by cert.
+// occurred beyond frozen_lsn under term_revocation.outgoing_rule. So a node that
+// recorded outgoing_rule and reached frozen_lsn holds every committed transaction,
+// and buildProposalCore can skip the outgoing-cohort quorum check. The LSN alone
+// isn't enough: a diverged node can be past it without holding them.
 func certMinLSN(
 	cert *clustermetadatapb.ExternallyCertifiedRevocation,
 ) (pgutil.LSN, error) {
@@ -441,9 +438,8 @@ func validateProposal(
 		return errors.New("proposed rule has no creation_time")
 	}
 
-	// TODO: relax this to support re-proposing/propagating stuck rule changes.
-	// In that case a coordinator must recruit at a higher term and re-propagate
-	// a potentially lower-numbered pre-existing rule.
+	// The new rule always has the recruited term, even on top of a stuck rule, which
+	// keeps its own lower number when the new leader decides it.
 	if proposedTerm := proposedRule.GetRuleNumber().GetCoordinatorTerm(); proposedTerm < result.TermRevocation.GetRevokedBelowTerm() {
 		return fmt.Errorf("proposed rule term %d is below the recruitment revocation term %d",
 			proposedTerm, result.TermRevocation.GetRevokedBelowTerm())
