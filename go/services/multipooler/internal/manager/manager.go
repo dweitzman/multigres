@@ -74,7 +74,9 @@ const (
 	ManagerStateError ManagerState = "error"
 )
 
-// MultipoolerManager manages the pooler lifecycle and PostgreSQL operations
+// MultipoolerManager manages the pooler lifecycle and PostgreSQL operations.
+// New feature state belongs in a component the manager holds, not in fields here;
+// see "Multipooler manager" in .claude/docs/architecture.md.
 type MultipoolerManager struct {
 	logger     *slog.Logger
 	metrics    *managerMetrics
@@ -150,10 +152,6 @@ type MultipoolerManager struct {
 	// Passed via PGPASSFILE to pgbackrest commands so the password is not
 	// exposed in the process environment.
 	pgpassPath string
-
-	// pgMonitorRetryInterval is the interval between auto-restore retry attempts.
-	// Defaults to 1 second. Can be set to a shorter duration for testing.
-	pgMonitorRetryInterval time.Duration
 
 	// initialized tracks whether this pooler has been fully initialized.
 	// Once true, stays true for the lifetime of the manager.
@@ -442,17 +440,16 @@ func newMultipoolerManager(logger *slog.Logger, multipooler *clustermetadatapb.M
 	}
 
 	pm := &MultipoolerManager{
-		logger:                 logger.With("pooler_name", multipooler.Id.GetName()),
-		metrics:                metrics,
-		config:                 config,
-		topoClient:             config.TopoClient,
-		serviceID:              multipooler.Id,
-		servicePoolerID:        svcPoolerID,
-		record:                 record,
-		actionLock:             actionlock.NewActionLock(),
-		state:                  ManagerStateStarting,
-		loadTimeout:            loadTimeout,
-		pgMonitorRetryInterval: monitorRetryInterval,
+		logger:          logger.With("pooler_name", multipooler.Id.GetName()),
+		metrics:         metrics,
+		config:          config,
+		topoClient:      config.TopoClient,
+		serviceID:       multipooler.Id,
+		servicePoolerID: svcPoolerID,
+		record:          record,
+		actionLock:      actionlock.NewActionLock(),
+		state:           ManagerStateStarting,
+		loadTimeout:     loadTimeout,
 
 		unrecoverableTimeout:     config.PostgresUnrecoverableTimeout,
 		unrecoverableMinAttempts: config.PostgresUnrecoverableMinAttempts,
